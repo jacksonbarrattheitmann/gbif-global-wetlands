@@ -1,5 +1,5 @@
 # Use official Python image with geospatial libraries
-FROM osgeo/gdal:ubuntu-full-latest
+FROM ghcr.io/osgeo/gdal:ubuntu-small-latest
 
 # Set working directory
 WORKDIR /app
