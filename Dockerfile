@@ -14,6 +14,9 @@ RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
     python3-gdal \
+    python3-rasterio \
+    python3-fiona \
+    python3-shapely \
     python3-numpy \
     python3-dev \
     gdal-bin \
@@ -30,11 +33,10 @@ RUN pip3 install --upgrade pip
 # Copy requirements file
 COPY requirements.txt .
 
-# Install Python dependencies (GDAL already installed via apt)
-# Remove GDAL/rasterio/fiona from requirements if they fail, since we have system versions
-RUN pip3 install -r requirements.txt || \
-    (grep -v "rasterio\|fiona" requirements.txt > requirements_filtered.txt && \
-     pip3 install -r requirements_filtered.txt)
+# Install Python dependencies
+# Skip GDAL/rasterio/fiona/shapely as they're installed from apt
+RUN grep -v "^rasterio\|^fiona\|^shapely\|^GDAL\|^gdal" requirements.txt > requirements_filtered.txt && \
+    pip3 install -r requirements_filtered.txt
 
 # Copy application code
 COPY src/ ./src/
