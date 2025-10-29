@@ -219,3 +219,10 @@ pipeline.log
 /intermediate/
 temp/
 checkpoint_*.parquet
+
+# helpers ignore
+/helpers/ec2-trust-policy.json
+/helpers/gbif-wetlands-s3-policy.json
+/helpers/global_wetland_biodiv_draft_manuscript.pdf
+/helpers/help_prompts.md
+/helpers/gbif-wetlands-processing.pem
