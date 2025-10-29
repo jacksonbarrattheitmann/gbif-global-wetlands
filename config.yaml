@@ -33,9 +33,10 @@ gbif:
     require_coordinates: true
 
   # Columns to retain (optimize memory usage)
+  # Note: GBIF parquet uses lowercase column names
   columns:
-    - "gbifID"
-    - "scientificName"
+    - "gbifid"
+    - "scientificname"
     - "species"
     - "kingdom"
     - "phylum"
@@ -43,16 +44,16 @@ gbif:
     - "order"
     - "family"
     - "genus"
-    - "decimalLatitude"
-    - "decimalLongitude"
-    - "coordinateUncertaintyInMeters"
+    - "decimallatitude"
+    - "decimallongitude"
+    - "coordinateuncertaintyinmeters"
     - "year"
     - "month"
     - "day"
-    - "eventDate"
-    - "basisOfRecord"
-    - "countryCode"
-    - "taxonRank"
+    - "eventdate"
+    - "basisofrecord"
+    - "countrycode"
+    - "taxonrank"
 
   # Processing parameters
   chunk_size: 1000000  # Number of records per chunk

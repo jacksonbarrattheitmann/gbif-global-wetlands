@@ -91,20 +91,20 @@ def filter_gbif_chunk(df: pd.DataFrame, config: Dict[str, Any]) -> pd.DataFrame:
         df = df[df['kingdom'].isin(filters['kingdoms'])]
 
     # Exclude basis of record
-    if 'basisOfRecord' in df.columns:
-        df = df[~df['basisOfRecord'].isin(filters['exclude_basis_of_record'])]
+    if 'basisofrecord' in df.columns:
+        df = df[~df['basisofrecord'].isin(filters['exclude_basis_of_record'])]
 
     # Filter by taxon rank
-    if 'taxonRank' in df.columns and filters.get('taxon_rank'):
-        df = df[df['taxonRank'] == filters['taxon_rank']]
+    if 'taxonrank' in df.columns and filters.get('taxon_rank'):
+        df = df[df['taxonrank'] == filters['taxon_rank']]
 
     # Require valid coordinates
     if filters.get('require_coordinates', True):
         df = df[
-            df['decimalLatitude'].notna() &
-            df['decimalLongitude'].notna() &
-            (df['decimalLatitude'].between(-90, 90)) &
-            (df['decimalLongitude'].between(-180, 180))
+            df['decimallatitude'].notna() &
+            df['decimallongitude'].notna() &
+            (df['decimallatitude'].between(-90, 90)) &
+            (df['decimallongitude'].between(-180, 180))
         ]
 
     # Require species name
@@ -123,12 +123,12 @@ def create_geodataframe_from_gbif(df: pd.DataFrame) -> gpd.GeoDataFrame:
     Convert GBIF DataFrame to GeoDataFrame with Point geometries
 
     Args:
-        df: GBIF DataFrame with decimalLatitude/decimalLongitude
+        df: GBIF DataFrame with decimallatitude/decimallongitude
 
     Returns:
         GeoDataFrame
     """
-    geometry = [Point(xy) for xy in zip(df['decimalLongitude'], df['decimalLatitude'])]
+    geometry = [Point(xy) for xy in zip(df['decimallongitude'], df['decimallatitude'])]
 
     gdf = gpd.GeoDataFrame(df, geometry=geometry, crs='EPSG:4326')
 
@@ -245,10 +245,10 @@ def process_gbif_in_chunks(config: Dict[str, Any],
         # This uses Dask's lazy evaluation to only read relevant partitions
         logger.info("Applying spatial filter to GBIF data...")
         ddf = ddf[
-            (ddf['decimalLatitude'] >= min_lat) &
-            (ddf['decimalLatitude'] <= max_lat) &
-            (ddf['decimalLongitude'] >= min_lon) &
-            (ddf['decimalLongitude'] <= max_lon)
+            (ddf['decimallatitude'] >= min_lat) &
+            (ddf['decimallatitude'] <= max_lat) &
+            (ddf['decimallongitude'] >= min_lon) &
+            (ddf['decimallongitude'] <= max_lon)
         ]
 
         # Re-optimize partitions after filtering

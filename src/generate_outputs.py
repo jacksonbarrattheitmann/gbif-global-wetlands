@@ -71,10 +71,10 @@ def generate_wetland_observations_table(df: pd.DataFrame,
         lambda x: get_wetland_class_name(x, config)
     )
 
-    # Select and order columns
+    # Select and order columns (use lowercase GBIF column names)
     output_columns = [
-        'gbifID',
-        'scientificName',
+        'gbifid',
+        'scientificname',
         'species',
         'kingdom',
         'phylum',
@@ -82,17 +82,17 @@ def generate_wetland_observations_table(df: pd.DataFrame,
         'order',
         'family',
         'genus',
-        'decimalLatitude',
-        'decimalLongitude',
-        'coordinateUncertaintyInMeters',
+        'decimallatitude',
+        'decimallongitude',
+        'coordinateuncertaintyinmeters',
         'year',
         'month',
         'day',
-        'eventDate',
+        'eventdate',
         'wetland_class',
         'wetland_type',
-        'basisOfRecord',
-        'countryCode'
+        'basisofrecord',
+        'countrycode'
     ]
 
     # Only keep columns that exist
