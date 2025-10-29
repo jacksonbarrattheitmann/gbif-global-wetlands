@@ -113,6 +113,8 @@ docker build -t gbif-wetlands .
 
 **Expected output:** Should end with "Successfully tagged gbif-wetlands:latest"
 
+**Note:** The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL packages for maximum reliability. All geospatial dependencies are installed from Ubuntu's package repository.
+
 ---
 
 ### 6. Run the Pipeline

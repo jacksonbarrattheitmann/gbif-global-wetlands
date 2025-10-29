@@ -59,6 +59,8 @@ gbif-global-wetlands/
    docker build -t gbif-wetlands .
    ```
 
+   The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL for reliability.
+
 3. **Configure pipeline**:
    - Edit `config.yaml` to specify:
      - Wetland tiles to process (for testing: set `process_all: false` and list specific tiles)

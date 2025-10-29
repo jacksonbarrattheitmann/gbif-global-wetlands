@@ -1,13 +1,21 @@
 # Dockerfile for GBIF Global Wetlands Analysis Pipeline
-# Uses standard Python image with GDAL installed from system packages
+# Uses Ubuntu with system-installed Python and GDAL for maximum reliability
 
-FROM python:3.11-slim-bullseye
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during build
+ENV DEBIAN_FRONTEND=noninteractive
 
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies including GDAL and build tools
+# Install Python and all geospatial dependencies from Ubuntu packages
 RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    python3-gdal \
+    python3-numpy \
+    python3-dev \
     gdal-bin \
     libgdal-dev \
     libspatialindex-dev \
@@ -16,26 +24,17 @@ RUN apt-get update && apt-get install -y \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# Set GDAL environment variables
-ENV GDAL_CONFIG=/usr/bin/gdal-config
-ENV CPLUS_INCLUDE_PATH=/usr/include/gdal
-ENV C_INCLUDE_PATH=/usr/include/gdal
-
 # Upgrade pip
-RUN pip install --upgrade pip setuptools wheel
-
-# Install numpy first (required for GDAL)
-RUN pip install numpy>=1.24.0
-
-# Install GDAL Python bindings matching system GDAL version
-# Use --no-build-isolation to avoid setuptools issues
-RUN pip install --no-build-isolation GDAL==$(gdal-config --version)
+RUN pip3 install --upgrade pip
 
 # Copy requirements file
 COPY requirements.txt .
 
-# Install Python dependencies
-RUN pip install -r requirements.txt
+# Install Python dependencies (GDAL already installed via apt)
+# Remove GDAL/rasterio/fiona from requirements if they fail, since we have system versions
+RUN pip3 install -r requirements.txt || \
+    (grep -v "rasterio\|fiona" requirements.txt > requirements_filtered.txt && \
+     pip3 install -r requirements_filtered.txt)
 
 # Copy application code
 COPY src/ ./src/
