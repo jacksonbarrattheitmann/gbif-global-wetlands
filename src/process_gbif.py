@@ -219,21 +219,20 @@ def process_gbif_in_chunks(config: Dict[str, Any],
 
         logger.info(f"Processing GBIF data from {s3_path}")
 
-    # Get columns to read
-    columns = config['gbif']['columns']
+        # Get columns to read
+        columns = config['gbif']['columns']
 
-    # Setup S3 filesystem
-    fs = get_s3_filesystem(config['s3']['region'])
+        # Setup S3 filesystem
+        fs = get_s3_filesystem(config['s3']['region'])
 
-    # Output configuration
-    output_bucket = config['s3']['bucket']
-    output_key = f"{config['s3']['intermediate']}processed_observations.parquet"
-    output_s3_path = build_s3_path(output_bucket, output_key)
+        # Output configuration
+        output_bucket = config['s3']['bucket']
+        output_key = f"{config['s3']['intermediate']}processed_observations.parquet"
+        output_s3_path = build_s3_path(output_bucket, output_key)
 
-    # Use Dask to read parquet in chunks
-    logger.info("Reading GBIF parquet dataset with Dask...")
+        # Use Dask to read parquet in chunks
+        logger.info("Reading GBIF parquet dataset with Dask...")
 
-    try:
         # Read GBIF data with Dask
         # Note: The GBIF public bucket allows anonymous access
         # GBIF uses partitioned parquet without .parquet extension on individual files
