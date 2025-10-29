@@ -18,23 +18,19 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 
 ```
 gbif-global-wetlands/
-├── README.md                     # This file
+├── README.md                     # This file (all documentation)
 ├── config.yaml                   # Pipeline configuration
 ├── requirements.txt              # Python dependencies
 ├── Dockerfile                    # Docker container definition
-├── QUICKSTART.md                 # Step-by-step execution guide
-├── PRODUCTION_RUN.md             # Production deployment guide
-├── PERFORMANCE_TUNING.md         # Worker configuration guide
 ├── src/                         # Python source code
 │   ├── utils.py                 # Shared utility functions
 │   ├── vectorize_wetlands.py    # Wetland tile vectorization
 │   ├── process_gbif.py          # GBIF filtering and spatial join
 │   ├── generate_outputs.py      # Output table generation
 │   └── run_pipeline.py          # Main orchestration script
-└── helpers/                     # Documentation and guides
-    ├── help_prompts.md          # Project requirements
-    ├── project_plan.md          # Detailed project plan
-    └── aws_setup_guide.md       # AWS setup instructions
+└── helpers/                     # Project documentation
+    ├── fresh_instructions.md    # Session context for AI assistants
+    └── project_plan.md          # Detailed project plan and design
 ```
 
 ## Pipeline Status
@@ -48,126 +44,6 @@ gbif-global-wetlands/
 - Folder-based tile organization for flexible testing
 - Comprehensive error handling and checkpointing
 
-## Quick Start
-
-### Prerequisites
-
-1. **AWS Account** with:
-   - S3 bucket created: `csdr-gbif-global-wetlands`
-   - IAM role with S3 access permissions
-   - EC2 instance (r6i.2xlarge or larger, 64+ GB RAM)
-
-2. **Wetland data** uploaded to S3:
-   - Upload GeoTIFF tiles to `s3://csdr-gbif-global-wetlands/wetlands_data/`
-
-### Setup
-
-1. **Clone repository on EC2 instance**:
-   ```bash
-   git clone <repo-url>
-   cd gbif-global-wetlands
-   ```
-
-2. **Build Docker image**:
-   ```bash
-   docker build -t gbif-wetlands .
-   ```
-
-   **Note**: The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL packages (via apt) for maximum reliability and compatibility. This approach avoids common issues with PyPI GDAL bindings.
-
-3. **Configure pipeline**:
-   - Edit `config.yaml` to specify:
-     - Wetland tiles to process (for testing: set `process_all: false` and list specific tiles)
-     - Output formats and parameters
-     - Processing resources (workers, memory limits)
-
-### Running the Pipeline
-
-#### Option 1: Run Complete Pipeline
-
-```bash
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/run_pipeline.py --config config.yaml
-```
-
-#### Option 2: Run Individual Steps
-
-```bash
-# Step 1: Vectorize wetland tiles
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/vectorize_wetlands.py --config config.yaml
-
-# Step 2: Process GBIF data and spatial intersection
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/process_gbif.py --config config.yaml
-
-# Step 3: Generate output tables
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/generate_outputs.py --config config.yaml
-```
-
-#### Option 3: Run with Skip Flags
-
-```bash
-# Skip vectorization (if already completed)
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization
-
-# Run only output generation
-docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
-```
-
-## Configuration
-
-The `config.yaml` file controls all aspects of the pipeline. Key sections:
-
-### S3 Configuration
-```yaml
-s3:
-  bucket: "csdr-gbif-global-wetlands"
-  region: "ap-southeast-2"
-  wetland_tiles_raw: "wetlands_data/"
-  outputs: "outputs/"
-```
-
-### Wetland Tiles
-```yaml
-wetlands:
-  process_all: false    # Set to true for production
-  tile_folders:         # Specific folder(s) for testing
-    - "GWL_FCS30_2020_E95_E120"
-```
-
-**Note**: Tiles are organized in subfolders within `wetlands_data/`. Each folder contains multiple `.tif` files. For testing, specify one or more folders. For production, set `process_all: true`.
-
-### GBIF Filters
-```yaml
-gbif:
-  filters:
-    year_min: 2000
-    year_max: 2022
-    kingdoms: ["Plantae", "Animalia"]
-    taxon_rank: "SPECIES"
-```
-
-### Processing Parameters
-```yaml
-processing:
-  parallel_workers: 8      # CPU cores for tile vectorization (Step 1)
-  dask_workers: 4          # Dask workers for GBIF processing (Step 2)
-  memory_limit: "8GB"      # Memory per Dask worker
-  spatial_join:
-    batch_size: 500000     # GBIF points per spatial join batch
-```
-
-**Worker Configuration**:
-- `parallel_workers`: Used for parallel tile vectorization (Step 1 only). Set to number of CPU cores.
-- `dask_workers`: Used for GBIF data processing (Step 2 only). Configure based on available RAM.
-- Rule of thumb: `dask_workers × memory_limit ≤ 75%` of total RAM
-
-See `PERFORMANCE_TUNING.md` for detailed configuration guidance.
-
 ## Pipeline Workflow
 
 ### Step 1: Wetland Vectorization
@@ -179,174 +55,564 @@ See `PERFORMANCE_TUNING.md` for detailed configuration guidance.
 **Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/vectors/wetlands_merged.parquet`
 
 ### Step 2: GBIF Processing & Spatial Intersection
-- Reads GBIF parquet data in chunks using Dask distributed
+- Reads GBIF parquet data using Dask distributed
 - **Spatial optimization**: Filters GBIF data by wetland bounding box (10-100x speedup)
 - Applies filters (taxonomy, year, basis of record, etc.)
 - Performs spatial join with wetland vectors in batches
-- Assigns `wetland_class`:
-  - 180-187: Specific wetland types
-  - 0: Non-wetland
-- Saves intermediate results with checkpointing to S3
-
-**Performance**: Uses Dask LocalCluster with configurable workers and memory limits. Spatial filtering reduces global GBIF dataset to only relevant regions before processing.
+- Assigns wetland_class (180-187 = wetland types, 0 = non-wetland)
+- Saves intermediate results with checkpointing
 
 **Output**: `s3://csdr-gbif-global-wetlands/intermediate/processed_observations.parquet`
 
 ### Step 3: Output Generation
 - Reads processed observations
-- Generates two output tables:
-
-**Output 1 - Wetland Observations**:
-```
-Columns: gbifid, scientificname, species, kingdom, phylum, class, order,
-         family, genus, decimallatitude, decimallongitude, year, month, day,
-         wetland_class, wetland_type, basisofrecord, countrycode
-
-Note: All column names use lowercase to match GBIF parquet schema
-```
-
-**Output 2 - Species Summary**:
-```
-Columns: species, kingdom, phylum, class, order, family, genus,
-         n_wetland_obs, n_non_wetland_obs, total_obs, prop_wetland,
-         n_permanent_water, n_swamp, n_marsh, ... (one per wetland type)
-```
+- Generates wetland observations table (wetland_class > 0)
+- Generates species summary table with habitat use statistics
 
 **Outputs**:
 - `s3://csdr-gbif-global-wetlands/outputs/wetland_observations.parquet`
 - `s3://csdr-gbif-global-wetlands/outputs/species_summary_by_habitat.parquet`
 
-## Testing Strategy
+---
 
-### Phase 3: Testing with Subset
+## AWS Setup
 
-1. **Organize test tiles into a folder** locally (e.g., tiles from E95-E120 longitude range)
+### 1. Create S3 Bucket
 
-2. **Upload folder to S3**:
-   ```bash
-   aws s3 sync /path/to/test/tiles/ \
-     s3://csdr-gbif-global-wetlands/wetlands_data/GWL_FCS30_2020_E95_E120/ \
-     --recursive
-   ```
+```bash
+aws s3 mb s3://csdr-gbif-global-wetlands --region ap-southeast-2
+```
 
-3. **Configure for testing** in `config.yaml`:
+**Region**: `ap-southeast-2` (Sydney) - Same region as GBIF public bucket for minimal data transfer costs
+
+### 2. Create Folder Structure
+
+```bash
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/vectors/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key intermediate/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key outputs/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key logs/
+```
+
+**Final folder structure:**
+```
+s3://csdr-gbif-global-wetlands/
+├── wetlands_data/              # Raw GeoTIFF files organized in subfolders
+│   ├── [folder1]/              # e.g., GWL_FCS30_2020_E95_E120 (for testing)
+│   ├── [folder2]/              # Additional folders for production
+│   └── vectors/                # Vectorized wetland outputs (generated by pipeline)
+├── intermediate/               # Intermediate processing results
+├── outputs/                    # Final CSV/Parquet outputs
+└── logs/                       # Processing logs
+```
+
+### 3. Create IAM Policy and Role
+
+**Create IAM policy** (`gbif-wetlands-s3-policy.json`):
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GBIFPublicBucketRead",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::gbif-open-data-ap-southeast-2",
+        "arn:aws:s3:::gbif-open-data-ap-southeast-2/*"
+      ]
+    },
+    {
+      "Sid": "ProjectBucketFullAccess",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::csdr-gbif-global-wetlands",
+        "arn:aws:s3:::csdr-gbif-global-wetlands/*"
+      ]
+    }
+  ]
+}
+```
+
+```bash
+aws iam create-policy \
+  --policy-name GBIFWetlandsS3Access \
+  --policy-document file://gbif-wetlands-s3-policy.json
+```
+
+**Create IAM role for EC2** (`ec2-trust-policy.json`):
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {"Service": "ec2.amazonaws.com"},
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}
+```
+
+```bash
+# Create role
+aws iam create-role \
+  --role-name GBIFWetlandsEC2Role \
+  --assume-role-policy-document file://ec2-trust-policy.json
+
+# Attach policy (replace ACCOUNT_ID)
+aws iam attach-role-policy \
+  --role-name GBIFWetlandsEC2Role \
+  --policy-arn arn:aws:iam::ACCOUNT_ID:policy/GBIFWetlandsS3Access
+
+# Create instance profile
+aws iam create-instance-profile \
+  --instance-profile-name GBIFWetlandsEC2InstanceProfile
+
+aws iam add-role-to-instance-profile \
+  --instance-profile-name GBIFWetlandsEC2InstanceProfile \
+  --role-name GBIFWetlandsEC2Role
+```
+
+### 4. Launch EC2 Instance
+
+**Recommended instance types:**
+- **Testing**: `r6i.2xlarge` (64 GB RAM, 8 vCPUs)
+- **Production**: `r6i.4xlarge` (128 GB RAM, 16 vCPUs) or larger
+
+**Via AWS Console**:
+1. Launch Instance → Choose Amazon Linux 2023 or Ubuntu 22.04
+2. Select instance type (r6i.2xlarge for testing)
+3. Attach IAM instance profile: `GBIFWetlandsEC2InstanceProfile`
+4. Storage: 500 GB gp3 EBS volume
+5. Security group: Allow SSH (port 22) from your IP
+6. Optional: Request Spot Instance for 60-70% cost savings
+
+**Via AWS CLI**:
+```bash
+# Get latest Amazon Linux 2023 AMI
+AMI_ID=$(aws ec2 describe-images \
+  --owners amazon \
+  --filters "Name=name,Values=al2023-ami-*-x86_64" \
+  --query 'sort_by(Images, &CreationDate)[-1].ImageId' \
+  --output text --region ap-southeast-2)
+
+# Launch instance
+aws ec2 run-instances \
+  --image-id $AMI_ID \
+  --instance-type r6i.2xlarge \
+  --key-name YOUR_KEY_NAME \
+  --iam-instance-profile Name=GBIFWetlandsEC2InstanceProfile \
+  --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=500,VolumeType=gp3}' \
+  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=gbif-wetlands-processing}]' \
+  --region ap-southeast-2
+```
+
+### 5. Configure EC2 Instance
+
+**SSH into instance**:
+```bash
+ssh -i /path/to/your-key.pem ec2-user@<instance-public-ip>
+```
+
+**Install Docker**:
+```bash
+# Amazon Linux 2023
+sudo yum update -y
+sudo yum install -y docker git
+sudo systemctl start docker
+sudo systemctl enable docker
+sudo usermod -a -G docker ec2-user
+
+# Ubuntu
+sudo apt-get update
+sudo apt-get install -y docker.io git
+sudo systemctl start docker
+sudo systemctl enable docker
+sudo usermod -a -G docker ubuntu
+
+# Log out and back in for group changes to take effect
+exit
+```
+
+**Verify S3 access**:
+```bash
+# After logging back in
+aws s3 ls s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/ --no-sign-request | head
+aws s3 ls s3://csdr-gbif-global-wetlands/
+```
+
+### 6. Upload Wetland Tiles to S3
+
+Organize tiles into subfolders within `wetlands_data/`. For testing, create a folder with a subset of tiles:
+
+```bash
+# Upload test tiles to a specific folder
+aws s3 sync /path/to/test/tiles/ \
+  s3://csdr-gbif-global-wetlands/wetlands_data/GWL_FCS30_2020_E95_E120/ \
+  --recursive
+
+# For production: Upload all tiles to organized folders
+aws s3 sync /path/to/all/tiles/ \
+  s3://csdr-gbif-global-wetlands/wetlands_data/ \
+  --recursive
+```
+
+---
+
+## Configuration
+
+Edit `config.yaml` to configure the pipeline:
+
+### Key Configuration Sections
+
+**S3 paths**:
+```yaml
+s3:
+  bucket: "csdr-gbif-global-wetlands"
+  region: "ap-southeast-2"
+```
+
+**Wetland tiles** (Testing vs Production):
+```yaml
+# For TESTING with specific folder(s):
+wetlands:
+  process_all: false
+  tile_folders:
+    - "GWL_FCS30_2020_E95_E120"  # Your test folder
+
+# For PRODUCTION with all tiles:
+wetlands:
+  process_all: true
+```
+
+**GBIF filters**:
+```yaml
+gbif:
+  filters:
+    year_min: 2000
+    year_max: 2022
+    kingdoms: ["Plantae", "Animalia"]
+    taxon_rank: "SPECIES"
+```
+
+**Processing resources**:
+```yaml
+processing:
+  parallel_workers: 8      # CPU cores for tile vectorization (Step 1)
+  dask_workers: 4          # Dask workers for GBIF processing (Step 2)
+  memory_limit: "12GB"     # Memory per Dask worker
+  spatial_join:
+    batch_size: 500000     # GBIF points per batch
+```
+
+### Performance Tuning Guide
+
+The pipeline uses **two different parallelization strategies**:
+
+**1. Tile Vectorization (Step 1)**: `parallel_workers`
+- CPU-bound process using multiprocessing
+- Set to number of CPU cores on your instance
+- Each tile uses ~100-500 MB memory
+
+**2. GBIF Processing (Step 2)**: `dask_workers` + `memory_limit`
+- Memory-intensive Dask distributed processing
+- Total memory ≈ `dask_workers × memory_limit`
+- Leave 25% RAM for OS/other processes
+
+**Recommended configurations by instance size**:
+
+| Instance Type | RAM | vCPUs | parallel_workers | dask_workers | memory_limit | Total Dask RAM |
+|--------------|-----|-------|------------------|--------------|--------------|----------------|
+| r6i.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    |
+| r6i.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    |
+| r6i.8xlarge  | 256GB| 32   | 32               | 16           | 12GB         | 192GB (~75%)   |
+
+**Other performance parameters**:
+- `chunk_size`: GBIF records per chunk (500K-2M recommended)
+- `batch_size`: GBIF points per spatial join batch (500K-2M recommended)
+- `checkpoint_interval`: Save intermediate results every N chunks (10-20 recommended)
+
+---
+
+## Running the Pipeline
+
+### 1. Copy Project to EC2
+
+**Option A - SCP from local**:
+```bash
+# From local machine
+scp -i /path/to/key.pem -r ./* ec2-user@<instance-ip>:~/gbif-global-wetlands/
+```
+
+**Option B - Git clone**:
+```bash
+# On EC2 instance
+git clone https://github.com/YOUR_USERNAME/gbif-global-wetlands.git
+cd gbif-global-wetlands
+```
+
+### 2. Build Docker Image
+
+```bash
+cd ~/gbif-global-wetlands
+docker build -t gbif-wetlands .
+```
+
+**Note**: The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL packages for maximum reliability.
+
+### 3. Update Configuration
+
+Edit `config.yaml` with your settings:
+
+```bash
+nano config.yaml
+```
+
+**For testing**:
+- Set `process_all: false`
+- Specify test folder in `tile_folders`
+
+**For production**:
+- Set `process_all: true`
+- Adjust workers/memory based on instance size
+
+### 4. Run the Pipeline
+
+**Complete pipeline**:
+```bash
+docker run \
+  -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/run_pipeline.py --config config.yaml
+```
+
+**Run in background** (recommended for long jobs):
+```bash
+docker run -d \
+  --name gbif-pipeline \
+  -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/run_pipeline.py --config config.yaml
+
+# View logs
+docker logs -f gbif-pipeline
+
+# Check status
+docker ps
+```
+
+**Run individual steps**:
+```bash
+# Step 1: Vectorize wetlands
+docker run -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands python3 src/vectorize_wetlands.py --config config.yaml
+
+# Step 2: Process GBIF data
+docker run -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands python3 src/process_gbif.py --config config.yaml
+
+# Step 3: Generate outputs
+docker run -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands python3 src/generate_outputs.py --config config.yaml
+```
+
+**Skip completed steps**:
+```bash
+# Skip vectorization (if already done)
+docker run -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization
+
+# Run only output generation
+docker run -v $(pwd)/config.yaml:/app/config.yaml \
+  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
+```
+
+---
+
+## Testing vs Production
+
+### Testing Run
+
+**Purpose**: Validate pipeline with subset of tiles before full production run
+
+**Steps**:
+1. Upload 5-10 test tiles to a folder (e.g., `GWL_FCS30_2020_E95_E120`)
+2. Configure `config.yaml`:
    ```yaml
    wetlands:
      process_all: false
      tile_folders:
        - "GWL_FCS30_2020_E95_E120"
    ```
+3. Run pipeline
+4. Validate outputs:
+   - Most GBIF records will have `wetland_class = 0` (expected - outside test region)
+   - Records in test region should have proper wetland assignments
+   - Check schemas match expected format
 
-4. **Run pipeline** - This will:
-   - Vectorize only tiles in the specified folder(s)
-   - Process the FULL global GBIF dataset
-   - Most observations will get `wetland_class = 0` (as expected)
-   - Validate spatial join logic before full production run
+**Expected timeline** (one folder, ~10-50 tiles):
+- Step 1: 5-30 minutes
+- Step 2: 2-8 hours
+- Step 3: 5-15 minutes
 
-5. **Validate outputs**:
-   - Download and inspect output tables
-   - Check wetland assignments look reasonable
-   - Verify schema matches expected format
-   - Review processing logs for any errors
+### Production Run
 
-### Phase 4: Production Run
-
-1. **Upload all 961 wetland tiles** to S3, organized in folders:
+**Steps**:
+1. Upload all 961 tiles to S3 (organized in folders)
+2. Verify upload:
    ```bash
-   aws s3 sync /path/to/all/wetland/tiles/ \
-     s3://csdr-gbif-global-wetlands/wetlands_data/ \
-     --recursive
+   aws s3 ls s3://csdr-gbif-global-wetlands/wetlands_data/ --recursive | grep ".tif$" | wc -l
+   # Should show 961 (or close to it)
    ```
-
-2. **Update configuration**:
+3. Update `config.yaml`:
    ```yaml
    wetlands:
-     process_all: true  # Processes all tiles in all folders
+     process_all: true
    ```
+4. (Optional) Scale up EC2 instance to r6i.4xlarge or larger
+5. Rebuild Docker image: `docker build -t gbif-wetlands .`
+6. Run pipeline in background
+7. Monitor progress via logs and S3
 
-3. **Scale up EC2 instance** (e.g., r6i.4xlarge with 128 GB RAM)
+**Expected timeline** (all 961 tiles):
+- **r6i.2xlarge**: ~15-28 hours total
+- **r6i.4xlarge**: ~10-18 hours total
+- **r6i.8xlarge**: ~5-12 hours total
 
-4. **Run full pipeline**
+---
 
-5. **Monitor progress** via logs in S3 or container output
+## Monitoring and Troubleshooting
 
-## Monitoring and Logs
+### Monitor Progress
 
-Logs are written to:
-- Console output (during Docker run)
-- `s3://csdr-gbif-global-wetlands/logs/` (if configured)
-- Local `pipeline.log` file (inside container)
-
-To view logs during execution:
 ```bash
-docker logs -f <container-id>
+# View logs
+docker logs -f gbif-pipeline
+
+# Check S3 outputs
+aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/
+aws s3 ls s3://csdr-gbif-global-wetlands/outputs/
+
+# Check Docker stats
+docker stats gbif-pipeline
 ```
 
-## Troubleshooting
+### Access Dask Dashboard
 
-### Out of Memory Errors
-- Reduce `dask_workers` count
+The pipeline logs the Dask dashboard URL. To access from your local machine:
+
+```bash
+# On local machine (create SSH tunnel)
+ssh -i your-key.pem -L 8787:localhost:8787 ec2-user@<instance-ip>
+
+# Then open in browser:
+# http://localhost:8787/status
+```
+
+### Common Issues
+
+**Out of Memory Errors**:
+- Reduce `dask_workers` in config
 - Reduce `memory_limit` per worker
-- Reduce `batch_size` in config
-- Reduce `chunk_size` for GBIF processing
-- Use larger EC2 instance with more RAM
+- Reduce `batch_size` and `chunk_size`
+- Or scale up to larger EC2 instance
 
-### Slow Processing
-- Increase `parallel_workers` (if you have more CPU cores)
-- Increase `dask_workers` (if you have more RAM available)
-- Use larger EC2 instance with more vCPUs
-- Check S3 region matches GBIF bucket (ap-southeast-2)
+**Slow Processing**:
+- Increase `parallel_workers` (if more CPU cores available)
+- Increase `dask_workers` (if more RAM available)
+- Increase `batch_size` (if memory headroom)
 - Verify spatial bounding box filtering is working (check logs)
-- Enable spatial indexing in config
 
-### Failed Spatial Join
-- Check CRS consistency (should be EPSG:4326)
-- Reduce batch size
-- Check wetland vectors loaded successfully
-- Review logs for geometry errors
-- Verify spatial index was created
+**GBIF Data Access Issues**:
+- Ensure path has trailing slash: `occurrence/2023-01-01/occurrence.parquet/`
+- Verify `parquet_file_extension: None` in read_parquet call
+- Check anonymous access: `storage_options={'anon': True}`
+- Confirm lowercase column names (gbifid not gbifID)
 
-### GBIF Data Access Issues
-- Ensure GBIF path has trailing slash: `occurrence/2023-01-01/occurrence.parquet/`
-- Verify `parquet_file_extension: None` is set for partitioned parquet
-- Check anonymous access with `storage_options={'anon': True}`
-- Confirm using lowercase column names (gbifid, not gbifID)
+**Docker Build Issues**:
+- Ensure using Ubuntu 22.04 base with apt packages
+- Don't use PyPI GDAL bindings - system packages only
+- Verify all geospatial dependencies via apt-get
 
-### Docker Build Issues
-- If GDAL errors occur, verify using Ubuntu 22.04 base with apt packages
-- Don't use PyPI GDAL bindings - use system packages instead
-- Ensure all geospatial dependencies installed via apt-get
+### Resuming After Interruption
+
+The pipeline has checkpointing enabled in Step 2 (GBIF processing).
+
+To resume:
+1. Check what completed:
+   ```bash
+   aws s3 ls s3://csdr-gbif-global-wetlands/wetlands_data/vectors/
+   aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/
+   ```
+2. Use skip flags for completed steps:
+   ```bash
+   # If vectorization done
+   docker run ... python3 src/run_pipeline.py --skip-vectorization
+
+   # If both vectorization and GBIF processing done
+   docker run ... python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
+   ```
+
+---
+
+## Download Results
+
+**From EC2**:
+```bash
+aws s3 cp s3://csdr-gbif-global-wetlands/outputs/wetland_observations.parquet .
+aws s3 cp s3://csdr-gbif-global-wetlands/outputs/species_summary_by_habitat.parquet .
+```
+
+**Directly to local machine**:
+```bash
+aws s3 cp s3://csdr-gbif-global-wetlands/outputs/ ./outputs/ --recursive
+```
+
+---
 
 ## Cost Optimization
 
-1. **Use Spot Instances**: 60-70% cost savings
-2. **Process in batches**: Clean up intermediate data
-3. **Optimize instance size**: Don't over-provision
-4. **Set up billing alerts**: Monitor spending
-5. **Delete intermediate files**: After validation
+1. **Use Spot Instances**: 60-70% cost savings (enable during EC2 launch)
+2. **Stop instance when not in use**
+3. **Clean up intermediate files** after validation:
+   ```bash
+   aws s3 rm s3://csdr-gbif-global-wetlands/intermediate/ --recursive
+   ```
+4. **Set up billing alerts**: AWS Console → Budgets → Create budget
 
-Estimated costs:
-- Testing (5-10 tiles): $10-50
-- Production (all tiles): $100-300
+**Estimated costs**:
+- **Testing** (5-10 tiles): $10-50
+- **Production** (all 961 tiles on r6i.4xlarge Spot): $10-25 one-time
 
-## Future Enhancements
+---
 
-Phase 5 (Flagged for future implementation):
-- Add biomes classification (14 classes)
-- Add biogeographic realms (8 classes)
-- Intersect with additional spatial datasets
-- Add columns to output tables
+## Output Schema
+
+**Wetland Observations Table** (wetland_class > 0):
+```
+gbifid, scientificname, species, kingdom, phylum, class, order, family, genus,
+decimallatitude, decimallongitude, coordinateuncertaintyinmeters,
+year, month, day, eventdate, wetland_class, wetland_type, basisofrecord, countrycode
+```
+
+**Species Summary Table**:
+```
+species, kingdom, phylum, class, order, family, genus,
+n_wetland_obs, n_non_wetland_obs, total_obs, prop_wetland,
+n_permanent_water, n_swamp, n_marsh, n_flooded_flat, n_saline_wetland,
+n_mangrove_forest, n_salt_marsh, n_tidal_flat
+```
+
+*Note: All column names use lowercase to match GBIF parquet schema*
+
+---
 
 ## References
 
 - **Zhang et al. (2023)**: Global wetlands dataset
 - **GBIF**: https://www.gbif.org/
 - **GBIF on AWS**: https://github.com/gbif/occurrence/blob/master/aws-public-data.md
-
-## License
-
-[Add appropriate license]
-
-## Contact
-
-[Add contact information]
+- **Project Plan**: See `helpers/project_plan.md` for detailed design and background
