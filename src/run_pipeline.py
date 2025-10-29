@@ -1,0 +1,210 @@
+"""
+Main Pipeline Orchestration Script
+
+This script orchestrates the complete GBIF-Wetlands analysis pipeline:
+1. Vectorize wetland tiles
+2. Process GBIF data and perform spatial intersection
+3. Generate output tables
+"""
+
+import argparse
+import sys
+from datetime import datetime
+from loguru import logger
+import traceback
+
+from utils import load_config, setup_logging, validate_config
+import vectorize_wetlands
+import process_gbif
+import generate_outputs
+
+
+def run_pipeline(config_path: str = "config.yaml",
+                 skip_vectorization: bool = False,
+                 skip_gbif_processing: bool = False,
+                 skip_output_generation: bool = False):
+    """
+    Run the complete analysis pipeline
+
+    Args:
+        config_path: Path to configuration file
+        skip_vectorization: Skip wetland vectorization step
+        skip_gbif_processing: Skip GBIF processing step
+        skip_output_generation: Skip output generation step
+    """
+    start_time = datetime.now()
+
+    try:
+        # Load and validate configuration
+        logger.info("Loading configuration...")
+        config = load_config(config_path)
+        setup_logging(config)
+
+        logger.info("=" * 80)
+        logger.info("GBIF GLOBAL WETLANDS ANALYSIS PIPELINE")
+        logger.info("=" * 80)
+        logger.info(f"Start time: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+        logger.info(f"Configuration: {config_path}")
+        logger.info("=" * 80)
+
+        # Validate configuration
+        validate_config(config)
+
+        # Print configuration summary
+        logger.info("\nPipeline Configuration:")
+        logger.info(f"  S3 Bucket: {config['s3']['bucket']}")
+        logger.info(f"  Region: {config['s3']['region']}")
+        logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
+
+        if not config['wetlands']['process_all']:
+            logger.info(f"  Tiles to process: {len(config['wetlands']['tile_list'])}")
+
+        logger.info(f"  Output format: {config['outputs']['format']}")
+        logger.info(f"  Parallel workers: {config['processing']['parallel_workers']}")
+
+        # Step 1: Vectorize wetland tiles
+        if not skip_vectorization:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 1: WETLAND VECTORIZATION")
+            logger.info("=" * 80)
+
+            try:
+                vectorize_wetlands.main(config_path)
+                logger.info("Step 1 completed successfully")
+            except Exception as e:
+                logger.error(f"Step 1 failed: {str(e)}")
+                logger.error(traceback.format_exc())
+                raise
+        else:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 1: WETLAND VECTORIZATION - SKIPPED")
+            logger.info("=" * 80)
+
+        # Step 2: Process GBIF data and spatial intersection
+        if not skip_gbif_processing:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 2: GBIF PROCESSING AND SPATIAL INTERSECTION")
+            logger.info("=" * 80)
+
+            try:
+                process_gbif.main(config_path)
+                logger.info("Step 2 completed successfully")
+            except Exception as e:
+                logger.error(f"Step 2 failed: {str(e)}")
+                logger.error(traceback.format_exc())
+                raise
+        else:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 2: GBIF PROCESSING - SKIPPED")
+            logger.info("=" * 80)
+
+        # Step 3: Generate output tables
+        if not skip_output_generation:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 3: OUTPUT GENERATION")
+            logger.info("=" * 80)
+
+            try:
+                generate_outputs.main(config_path)
+                logger.info("Step 3 completed successfully")
+            except Exception as e:
+                logger.error(f"Step 3 failed: {str(e)}")
+                logger.error(traceback.format_exc())
+                raise
+        else:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 3: OUTPUT GENERATION - SKIPPED")
+            logger.info("=" * 80)
+
+        # Pipeline complete
+        end_time = datetime.now()
+        duration = end_time - start_time
+
+        logger.info("\n" + "=" * 80)
+        logger.info("PIPELINE COMPLETED SUCCESSFULLY")
+        logger.info("=" * 80)
+        logger.info(f"Start time:    {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+        logger.info(f"End time:      {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+        logger.info(f"Duration:      {duration}")
+        logger.info("=" * 80)
+
+        return 0
+
+    except Exception as e:
+        logger.error("\n" + "=" * 80)
+        logger.error("PIPELINE FAILED")
+        logger.error("=" * 80)
+        logger.error(f"Error: {str(e)}")
+        logger.error(traceback.format_exc())
+
+        end_time = datetime.now()
+        duration = end_time - start_time
+        logger.error(f"Failed after: {duration}")
+        logger.error("=" * 80)
+
+        return 1
+
+
+def main():
+    """Main entry point"""
+    parser = argparse.ArgumentParser(
+        description="GBIF Global Wetlands Analysis Pipeline",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Run full pipeline
+  python run_pipeline.py --config config.yaml
+
+  # Run with specific steps skipped
+  python run_pipeline.py --skip-vectorization
+
+  # Run only output generation (assumes prior steps completed)
+  python run_pipeline.py --skip-vectorization --skip-gbif-processing
+
+  # Run individual steps
+  python vectorize_wetlands.py --config config.yaml
+  python process_gbif.py --config config.yaml
+  python generate_outputs.py --config config.yaml
+        """
+    )
+
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="config.yaml",
+        help="Path to configuration file (default: config.yaml)"
+    )
+
+    parser.add_argument(
+        "--skip-vectorization",
+        action="store_true",
+        help="Skip wetland vectorization step (use existing vectors)"
+    )
+
+    parser.add_argument(
+        "--skip-gbif-processing",
+        action="store_true",
+        help="Skip GBIF processing step (use existing processed data)"
+    )
+
+    parser.add_argument(
+        "--skip-output-generation",
+        action="store_true",
+        help="Skip output generation step"
+    )
+
+    args = parser.parse_args()
+
+    # Run pipeline
+    exit_code = run_pipeline(
+        config_path=args.config,
+        skip_vectorization=args.skip_vectorization,
+        skip_gbif_processing=args.skip_gbif_processing,
+        skip_output_generation=args.skip_output_generation
+    )
+
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

@@ -205,3 +205,17 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# misc
+*.DS_Store
+
+# Project-specific
+pipeline.log
+*.tif
+*.tiff
+/data/
+/wetlands_data/
+/outputs/
+/intermediate/
+temp/
+checkpoint_*.parquet

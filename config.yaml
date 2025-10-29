@@ -1,0 +1,129 @@
+# GBIF Global Wetlands Analysis - Configuration File
+
+# AWS S3 Configuration
+s3:
+  bucket: "csdr-gbif-global-wetlands"
+  region: "ap-southeast-2"
+
+  # Folder paths (relative to bucket)
+  wetland_tiles_raw: "wetlands_data/"
+  wetland_vectors: "wetlands_data/vectors/"
+  intermediate: "intermediate/"
+  outputs: "outputs/"
+  logs: "logs/"
+
+# GBIF Data Configuration
+gbif:
+  # Public GBIF bucket
+  bucket: "gbif-open-data-ap-southeast-2"
+  snapshot_date: "2023-01-01"
+  base_path: "occurrence/2023-01-01/occurrence.parquet"
+
+  # Filters
+  filters:
+    year_min: 2000
+    year_max: 2022
+    kingdoms:
+      - "Plantae"
+      - "Animalia"
+    exclude_basis_of_record:
+      - "LIVING_SPECIMEN"
+      - "FOSSIL_SPECIMEN"
+    taxon_rank: "SPECIES"
+    require_coordinates: true
+
+  # Columns to retain (optimize memory usage)
+  columns:
+    - "gbifID"
+    - "scientificName"
+    - "species"
+    - "kingdom"
+    - "phylum"
+    - "class"
+    - "order"
+    - "family"
+    - "genus"
+    - "decimalLatitude"
+    - "decimalLongitude"
+    - "coordinateUncertaintyInMeters"
+    - "year"
+    - "month"
+    - "day"
+    - "eventDate"
+    - "basisOfRecord"
+    - "countryCode"
+    - "taxonRank"
+
+  # Processing parameters
+  chunk_size: 1000000  # Number of records per chunk
+
+# Wetland Tile Configuration
+wetlands:
+  # For testing: set process_all to false and specify folder(s) to process
+  # For production: set process_all to true (processes all folders)
+  process_all: false
+
+  # Specific folder(s) to process (used when process_all = false)
+  # Folders are subfolders within wetlands_data/ containing .tif files
+  # Example: "GWL_FCS30_2020_E95_E120" for testing
+  tile_folders:
+    - "GWL_FCS30_2020_E95_E120"
+    # Add more folders as needed:
+    # - "GWL_FCS30_2020_W85_W80"
+    # - "GWL_FCS30_2020_E120_E145"
+
+  # Wetland class values to extract (180-187)
+  wetland_classes:
+    180: "Permanent water"
+    181: "Swamp"
+    182: "Marsh"
+    183: "Flooded flat"
+    184: "Saline wetland"
+    185: "Mangrove forest"
+    186: "Salt marsh"
+    187: "Tidal flat"
+
+  # Vectorization parameters
+  vectorization:
+    simplify_tolerance: 0.0001  # Simplify geometries (degrees)
+    buffer_size: 0  # Buffer around wetlands (degrees), 0 = no buffer
+
+# Processing Configuration
+processing:
+  parallel_workers: 4  # Number of parallel processes for tile vectorization
+  dask_workers: 4  # Number of Dask workers
+  memory_limit: "8GB"  # Memory limit per Dask worker
+
+  # Spatial join parameters
+  spatial_join:
+    predicate: "within"  # or "intersects"
+    batch_size: 500000  # Number of GBIF points per spatial join batch
+
+  # Enable checkpointing (save intermediate results)
+  checkpointing: true
+  checkpoint_interval: 10  # Save checkpoint every N chunks
+
+# Output Configuration
+outputs:
+  format: "parquet"  # "parquet" or "csv"
+  compression: "snappy"  # For parquet: "snappy", "gzip", "brotli"
+
+  # Output file names
+  wetland_observations: "wetland_observations"
+  species_summary: "species_summary_by_habitat"
+
+  # Include additional summary columns
+  include_wetland_type_counts: true  # Add counts per wetland type in species summary
+
+# Logging Configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  format: "{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}"
+  log_to_file: true
+  log_file: "pipeline.log"
+
+# Performance Tuning (Advanced)
+performance:
+  use_spatial_index: true  # Use R-tree spatial indexing
+  optimize_vector_geometries: true  # Simplify and clean geometries
+  cache_wetland_vectors: true  # Keep vectors in memory during processing

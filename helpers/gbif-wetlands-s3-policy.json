@@ -1,0 +1,31 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GBIFPublicBucketRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gbif-open-data-ap-southeast-2",
+        "arn:aws:s3:::gbif-open-data-ap-southeast-2/*"
+      ]
+    },
+    {
+      "Sid": "ProjectBucketFullAccess",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::csdr-gbif-global-wetlands",
+        "arn:aws:s3:::csdr-gbif-global-wetlands/*"
+      ]
+    }
+  ]
+}
