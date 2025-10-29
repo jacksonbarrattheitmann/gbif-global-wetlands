@@ -1,24 +1,37 @@
-# Use official Python image with geospatial libraries
-FROM ghcr.io/osgeo/gdal:ubuntu-small-latest
+# Dockerfile for GBIF Global Wetlands Analysis Pipeline
+# Uses standard Python image with GDAL installed from system packages
+
+FROM python:3.11-slim-bullseye
 
 # Set working directory
 WORKDIR /app
 
-# Install Python and pip
+# Install system dependencies including GDAL and build tools
 RUN apt-get update && apt-get install -y \
-    python3-pip \
-    python3-dev \
+    gdal-bin \
+    libgdal-dev \
+    libspatialindex-dev \
+    gcc \
+    g++ \
     git \
     && rm -rf /var/lib/apt/lists/*
 
+# Set GDAL environment variables
+ENV GDAL_CONFIG=/usr/bin/gdal-config
+ENV CPLUS_INCLUDE_PATH=/usr/include/gdal
+ENV C_INCLUDE_PATH=/usr/include/gdal
+
 # Upgrade pip
-RUN pip3 install --upgrade pip setuptools wheel
+RUN pip install --upgrade pip setuptools wheel
+
+# Install GDAL Python bindings matching system GDAL version
+RUN pip install GDAL==$(gdal-config --version)
 
 # Copy requirements file
 COPY requirements.txt .
 
 # Install Python dependencies
-RUN pip3 install -r requirements.txt
+RUN pip install -r requirements.txt
 
 # Copy application code
 COPY src/ ./src/
