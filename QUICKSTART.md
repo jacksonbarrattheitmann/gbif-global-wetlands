@@ -126,7 +126,6 @@ Now you're ready to run! You have several options:
 ```bash
 docker run \
   -v $(pwd)/config.yaml:/app/config.yaml \
-  -v $(pwd)/pipeline.log:/app/pipeline.log \
   gbif-wetlands \
   python3 src/run_pipeline.py --config config.yaml
 ```

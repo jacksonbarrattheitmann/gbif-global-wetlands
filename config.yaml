@@ -67,7 +67,7 @@ wetlands:
   # Folders are subfolders within wetlands_data/ containing .tif files
   # Example: "GWL_FCS30_2020_E95_E120" for testing
   tile_folders:
-    - "GWL_FCS30_2020_E95_E120"
+    - "GWL_FCS30_2020_test_test"
     # Add more folders as needed:
     # - "GWL_FCS30_2020_W85_W80"
     # - "GWL_FCS30_2020_E120_E145"
