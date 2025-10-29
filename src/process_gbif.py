@@ -8,11 +8,14 @@ spatial intersection with wetland vectors to assign wetland classes.
 import argparse
 import pandas as pd
 import geopandas as gpd
+import dask
 import dask.dataframe as dd
+from dask.distributed import Client, LocalCluster
 from shapely.geometry import Point
 from pathlib import Path
 from typing import Dict, Any, Optional
 import tempfile
+import logging
 from loguru import logger
 import sys
 import pyarrow.parquet as pq
@@ -186,17 +189,35 @@ def process_gbif_in_chunks(config: Dict[str, Any],
     Returns:
         Path to output file in S3
     """
-    # GBIF data location
-    gbif_bucket = config['gbif']['bucket']
-    gbif_path = config['gbif']['base_path']
+    # Configure Dask cluster
+    n_workers = config['processing'].get('dask_workers', 4)
+    memory_limit = config['processing'].get('memory_limit', '8GB')
 
-    # Ensure path ends with / for partitioned dataset
-    if not gbif_path.endswith('/'):
-        gbif_path = gbif_path + '/'
+    logger.info(f"Setting up Dask with {n_workers} workers, {memory_limit} memory per worker")
 
-    s3_path = f"s3://{gbif_bucket}/{gbif_path}"
+    # Create local cluster with specified resources
+    cluster = LocalCluster(
+        n_workers=n_workers,
+        threads_per_worker=2,
+        memory_limit=memory_limit,
+        silence_logs=logging.WARNING
+    )
+    client = Client(cluster)
 
-    logger.info(f"Processing GBIF data from {s3_path}")
+    logger.info(f"Dask dashboard available at: {client.dashboard_link}")
+
+    try:
+        # GBIF data location
+        gbif_bucket = config['gbif']['bucket']
+        gbif_path = config['gbif']['base_path']
+
+        # Ensure path ends with / for partitioned dataset
+        if not gbif_path.endswith('/'):
+            gbif_path = gbif_path + '/'
+
+        s3_path = f"s3://{gbif_bucket}/{gbif_path}"
+
+        logger.info(f"Processing GBIF data from {s3_path}")
 
     # Get columns to read
     columns = config['gbif']['columns']
@@ -385,6 +406,12 @@ def process_gbif_in_chunks(config: Dict[str, Any],
     except Exception as e:
         logger.error(f"Error processing GBIF data: {str(e)}")
         raise
+
+    finally:
+        # Close Dask client and cluster
+        logger.info("Closing Dask client and cluster...")
+        client.close()
+        cluster.close()
 
 
 def main(config_path: str = "config.yaml"):

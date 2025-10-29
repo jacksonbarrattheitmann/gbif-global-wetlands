@@ -91,9 +91,9 @@ wetlands:
 
 # Processing Configuration
 processing:
-  parallel_workers: 4  # Number of parallel processes for tile vectorization
-  dask_workers: 4  # Number of Dask workers
-  memory_limit: "8GB"  # Memory limit per Dask worker
+  parallel_workers: 16  # Number of parallel processes for tile vectorization
+  dask_workers: 8  # Number of Dask workers
+  memory_limit: "12GB"  # Memory limit per Dask worker
 
   # Spatial join parameters
   spatial_join:
