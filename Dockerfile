@@ -13,11 +13,12 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
+    python3-numpy \
     python3-gdal \
     python3-rasterio \
     python3-fiona \
     python3-shapely \
-    python3-numpy \
+    python3-geopandas \
     python3-dev \
     gdal-bin \
     libgdal-dev \
@@ -34,9 +35,10 @@ RUN pip3 install --upgrade pip
 COPY requirements.txt .
 
 # Install Python dependencies
-# Skip GDAL/rasterio/fiona/shapely as they're installed from apt
-RUN grep -v "^rasterio\|^fiona\|^shapely\|^GDAL\|^gdal" requirements.txt > requirements_filtered.txt && \
-    pip3 install -r requirements_filtered.txt
+# Skip packages installed from apt (rasterio, fiona, shapely, geopandas, gdal)
+# Also skip comment lines and empty lines
+RUN grep -v "^#\|^rasterio\|^fiona\|^shapely\|^geopandas\|^GDAL\|^gdal\|^$" requirements.txt > requirements_filtered.txt && \
+    pip3 install --no-cache-dir -r requirements_filtered.txt
 
 # Copy application code
 COPY src/ ./src/
