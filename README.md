@@ -184,11 +184,12 @@ aws iam add-role-to-instance-profile \
 
 **Via AWS Console**:
 1. Launch Instance → Choose Amazon Linux 2023 or Ubuntu 22.04
-2. Select instance type (r6i.2xlarge for testing)
-3. Attach IAM instance profile: `GBIFWetlandsEC2InstanceProfile`
-4. Storage: 500 GB gp3 EBS volume
-5. Security group: Allow SSH (port 22) from your IP
-6. Optional: Request Spot Instance for 60-70% cost savings
+2. Instance name should match your `.pem` file
+3. Select instance type (r6i.2xlarge for testing)
+4. Attach IAM instance profile: `GBIFWetlandsEC2InstanceProfile`
+5. Storage: 500 GB gp3 EBS volume
+6. Security group: Allow SSH (port 22) from your IP
+7. Optional: Request Spot Instance for 60-70% cost savings
 
 **Via AWS CLI**:
 ```bash
