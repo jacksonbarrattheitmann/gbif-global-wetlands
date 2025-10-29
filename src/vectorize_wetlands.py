@@ -6,6 +6,7 @@ keeping only wetland classes (180-187).
 """
 
 import argparse
+import pandas as pd
 import rasterio
 from rasterio.features import shapes
 import geopandas as gpd
