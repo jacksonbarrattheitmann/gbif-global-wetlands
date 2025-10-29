@@ -57,7 +57,8 @@ def run_pipeline(config_path: str = "config.yaml",
         logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
 
         if not config['wetlands']['process_all']:
-            logger.info(f"  Tiles to process: {len(config['wetlands']['tile_list'])}")
+            tile_folders = config['wetlands'].get('tile_folders', [])
+            logger.info(f"  Tile folders to process: {len(tile_folders)} ({', '.join(tile_folders)})")
 
         logger.info(f"  Output format: {config['outputs']['format']}")
         logger.info(f"  Parallel workers: {config['processing']['parallel_workers']}")
