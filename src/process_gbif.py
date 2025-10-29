@@ -189,6 +189,11 @@ def process_gbif_in_chunks(config: Dict[str, Any],
     # GBIF data location
     gbif_bucket = config['gbif']['bucket']
     gbif_path = config['gbif']['base_path']
+
+    # Ensure path ends with / for partitioned dataset
+    if not gbif_path.endswith('/'):
+        gbif_path = gbif_path + '/'
+
     s3_path = f"s3://{gbif_bucket}/{gbif_path}"
 
     logger.info(f"Processing GBIF data from {s3_path}")
@@ -210,14 +215,52 @@ def process_gbif_in_chunks(config: Dict[str, Any],
     try:
         # Read GBIF data with Dask
         # Note: The GBIF public bucket allows anonymous access
+        # GBIF uses partitioned parquet without .parquet extension on individual files
         ddf = dd.read_parquet(
             s3_path,
             columns=columns,
             engine='pyarrow',
-            storage_options={'anon': True}
+            storage_options={'anon': True},
+            # Allow files without .parquet extension
+            parquet_file_extension=None
         )
 
         logger.info(f"GBIF dataset partitions: {ddf.npartitions}")
+
+        # SPATIAL OPTIMIZATION: Get bounding box of wetlands and filter GBIF data
+        logger.info("Calculating wetland bounding box for spatial filtering...")
+        bounds = wetland_gdf.total_bounds  # [minx, miny, maxx, maxy]
+        min_lon, min_lat, max_lon, max_lat = bounds
+
+        # Add buffer (e.g., 0.5 degrees) to account for coordinate uncertainty
+        buffer = 0.5
+        min_lon -= buffer
+        min_lat -= buffer
+        max_lon += buffer
+        max_lat += buffer
+
+        logger.info(f"Wetland bounding box: ({min_lat:.2f}, {min_lon:.2f}) to ({max_lat:.2f}, {max_lon:.2f})")
+
+        # Apply spatial filter to GBIF data BEFORE processing
+        # This uses Dask's lazy evaluation to only read relevant partitions
+        logger.info("Applying spatial filter to GBIF data...")
+        ddf = ddf[
+            (ddf['decimalLatitude'] >= min_lat) &
+            (ddf['decimalLatitude'] <= max_lat) &
+            (ddf['decimalLongitude'] >= min_lon) &
+            (ddf['decimalLongitude'] <= max_lon)
+        ]
+
+        # Re-optimize partitions after filtering
+        ddf = ddf.repartition(partition_size="100MB")
+        logger.info(f"After spatial filtering: {ddf.npartitions} partitions")
+
+        # Estimate filtered size
+        try:
+            approx_records = len(ddf)
+            logger.info(f"Estimated records in wetland region: {approx_records:,}")
+        except:
+            logger.info("Unable to estimate filtered size (will process all partitions)")
 
         # Process in chunks
         chunk_size = config['gbif']['chunk_size']
