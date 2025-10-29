@@ -178,14 +178,20 @@ aws iam add-role-to-instance-profile \
 
 ### 4. Launch EC2 Instance
 
-**Recommended instance types:**
-- **Testing**: `r6i.2xlarge` (64 GB RAM, 8 vCPUs)
-- **Production**: `r6i.4xlarge` (128 GB RAM, 16 vCPUs) or larger
+**Recommended instance types** (Graviton/ARM - best price/performance):
+- **Testing**: `r7g.2xlarge` (64 GB RAM, 8 vCPUs) - ~35% cheaper than Intel
+- **Production**: `r7g.4xlarge` (128 GB RAM, 16 vCPUs) or larger
+
+**Alternative options** (if ARM compatibility issues, though unlikely):
+- Intel: `r6i.2xlarge`, `r6i.4xlarge`
+- AMD: `r6a.2xlarge`, `r6a.4xlarge` (~15% cheaper than Intel)
+
+**Why Graviton?** ARM-based Graviton3 instances offer 20-40% cost savings with equal or better performance. All Python geospatial packages (GDAL, rasterio, geopandas, dask) fully support ARM64.
 
 **Via AWS Console**:
 1. Launch Instance → Choose Amazon Linux 2023 or Ubuntu 22.04
 2. Instance name should match your `.pem` file
-3. Select instance type (r6i.2xlarge for testing)
+3. Select instance type (r7g.2xlarge for testing)
 4. Attach IAM instance profile: `GBIFWetlandsEC2InstanceProfile`
 5. Storage: 500 GB gp3 EBS volume
 6. Security group: Allow SSH (port 22) from your IP
@@ -193,22 +199,26 @@ aws iam add-role-to-instance-profile \
 
 **Via AWS CLI**:
 ```bash
-# Get latest Amazon Linux 2023 AMI
+# Get latest Amazon Linux 2023 AMI for ARM64
 AMI_ID=$(aws ec2 describe-images \
   --owners amazon \
-  --filters "Name=name,Values=al2023-ami-*-x86_64" \
+  --filters "Name=name,Values=al2023-ami-*-arm64" \
   --query 'sort_by(Images, &CreationDate)[-1].ImageId' \
   --output text --region ap-southeast-2)
 
-# Launch instance
+# Launch Graviton instance
 aws ec2 run-instances \
   --image-id $AMI_ID \
-  --instance-type r6i.2xlarge \
+  --instance-type r7g.2xlarge \
   --key-name YOUR_KEY_NAME \
   --iam-instance-profile Name=GBIFWetlandsEC2InstanceProfile \
   --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=500,VolumeType=gp3}' \
   --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=gbif-wetlands-processing}]' \
   --region ap-southeast-2
+
+# For Intel/AMD (if needed), use:
+# --filters "Name=name,Values=al2023-ami-*-x86_64"
+# --instance-type r6i.2xlarge (or r6a.2xlarge)
 ```
 
 ### 5. Configure EC2 Instance
@@ -325,11 +335,13 @@ The pipeline uses **two different parallelization strategies**:
 
 **Recommended configurations by instance size**:
 
-| Instance Type | RAM | vCPUs | parallel_workers | dask_workers | memory_limit | Total Dask RAM |
-|--------------|-----|-------|------------------|--------------|--------------|----------------|
-| r6i.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    |
-| r6i.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    |
-| r6i.8xlarge  | 256GB| 32   | 32               | 16           | 12GB         | 192GB (~75%)   |
+| Instance Type | RAM | vCPUs | parallel_workers | dask_workers | memory_limit | Total Dask RAM | Approx. Spot Cost/hr |
+|--------------|-----|-------|------------------|--------------|--------------|----------------|---------------------|
+| r7g.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    | $0.25-0.35          |
+| r7g.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    | $0.50-0.70          |
+| r7g.8xlarge  | 256GB| 32   | 32               | 16           | 12GB         | 192GB (~75%)   | $1.00-1.40          |
+| r6i.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    | $0.40-0.60          |
+| r6i.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    | $0.80-1.20          |
 
 **Other performance parameters**:
 - `chunk_size`: GBIF records per chunk (500K-2M recommended)
@@ -473,15 +485,15 @@ docker run -v $(pwd)/config.yaml:/app/config.yaml \
    wetlands:
      process_all: true
    ```
-4. (Optional) Scale up EC2 instance to r6i.4xlarge or larger
+4. (Optional) Scale up EC2 instance to r7g.4xlarge or larger
 5. Rebuild Docker image: `docker build -t gbif-wetlands .`
 6. Run pipeline in background
 7. Monitor progress via logs and S3
 
 **Expected timeline** (all 961 tiles):
-- **r6i.2xlarge**: ~15-28 hours total
-- **r6i.4xlarge**: ~10-18 hours total
-- **r6i.8xlarge**: ~5-12 hours total
+- **r7g.2xlarge / r6i.2xlarge**: ~15-28 hours total
+- **r7g.4xlarge / r6i.4xlarge**: ~10-18 hours total
+- **r7g.8xlarge / r6i.8xlarge**: ~5-12 hours total
 
 ---
 
@@ -585,8 +597,9 @@ aws s3 cp s3://csdr-gbif-global-wetlands/outputs/ ./outputs/ --recursive
 4. **Set up billing alerts**: AWS Console → Budgets → Create budget
 
 **Estimated costs**:
-- **Testing** (5-10 tiles): $10-50
-- **Production** (all 961 tiles on r6i.4xlarge Spot): $10-25 one-time
+- **Testing** (5-10 tiles on r7g.2xlarge Spot): $5-15
+- **Production** (all 961 tiles on r7g.4xlarge Spot): $6-15 one-time
+- Using Intel instances (r6i.4xlarge): $10-25 (35-40% more expensive)
 
 ---
 
