@@ -62,7 +62,7 @@ gbif:
 wetlands:
   # For testing: set process_all to false and specify folder(s) to process
   # For production: set process_all to true (processes all folders)
-  process_all: false
+  process_all: true
 
   # Specific folder(s) to process (used when process_all = false)
   # Folders are subfolders within wetlands_data/ containing .tif files
