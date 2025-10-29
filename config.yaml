@@ -91,7 +91,7 @@ wetlands:
 
 # Processing Configuration
 processing:
-  parallel_workers: 16  # Number of parallel processes for tile vectorization
+  parallel_workers: 14  # Number of parallel processes for tile vectorization
   dask_workers: 8  # Number of Dask workers
   memory_limit: "12GB"  # Memory limit per Dask worker
 

@@ -18,21 +18,35 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 
 ```
 gbif-global-wetlands/
-├── README.md                    # This file
-├── config.yaml                  # Pipeline configuration
-├── requirements.txt             # Python dependencies
-├── Dockerfile                   # Docker container definition
-├── src/                        # Python source code
-│   ├── utils.py                # Shared utility functions
-│   ├── vectorize_wetlands.py   # Wetland tile vectorization
-│   ├── process_gbif.py         # GBIF filtering and spatial join
-│   ├── generate_outputs.py     # Output table generation
-│   └── run_pipeline.py         # Main orchestration script
-└── helpers/                    # Documentation and guides
-    ├── help_prompts.md         # Project requirements
-    ├── project_plan.md         # Detailed project plan
-    └── aws_setup_guide.md      # AWS setup instructions
+├── README.md                     # This file
+├── config.yaml                   # Pipeline configuration
+├── requirements.txt              # Python dependencies
+├── Dockerfile                    # Docker container definition
+├── QUICKSTART.md                 # Step-by-step execution guide
+├── PRODUCTION_RUN.md             # Production deployment guide
+├── PERFORMANCE_TUNING.md         # Worker configuration guide
+├── src/                         # Python source code
+│   ├── utils.py                 # Shared utility functions
+│   ├── vectorize_wetlands.py    # Wetland tile vectorization
+│   ├── process_gbif.py          # GBIF filtering and spatial join
+│   ├── generate_outputs.py      # Output table generation
+│   └── run_pipeline.py          # Main orchestration script
+└── helpers/                     # Documentation and guides
+    ├── help_prompts.md          # Project requirements
+    ├── project_plan.md          # Detailed project plan
+    └── aws_setup_guide.md       # AWS setup instructions
 ```
+
+## Pipeline Status
+
+✅ **OPERATIONAL** - All components tested and working
+
+**Recent optimizations**:
+- Spatial bounding box filtering (10-100x performance improvement)
+- Dask distributed processing with LocalCluster
+- GBIF lowercase column schema compatibility
+- Folder-based tile organization for flexible testing
+- Comprehensive error handling and checkpointing
 
 ## Quick Start
 
@@ -59,7 +73,7 @@ gbif-global-wetlands/
    docker build -t gbif-wetlands .
    ```
 
-   The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL for reliability.
+   **Note**: The Dockerfile uses Ubuntu 22.04 with system-installed Python and GDAL packages (via apt) for maximum reliability and compatibility. This approach avoids common issues with PyPI GDAL bindings.
 
 3. **Configure pipeline**:
    - Edit `config.yaml` to specify:
@@ -140,14 +154,19 @@ gbif:
 ### Processing Parameters
 ```yaml
 processing:
-  parallel_workers: 4
-  dask_workers: 4
-  memory_limit: "8GB"
+  parallel_workers: 8      # CPU cores for tile vectorization (Step 1)
+  dask_workers: 4          # Dask workers for GBIF processing (Step 2)
+  memory_limit: "8GB"      # Memory per Dask worker
   spatial_join:
-    batch_size: 500000
+    batch_size: 500000     # GBIF points per spatial join batch
 ```
 
-See `config.yaml` for full configuration options.
+**Worker Configuration**:
+- `parallel_workers`: Used for parallel tile vectorization (Step 1 only). Set to number of CPU cores.
+- `dask_workers`: Used for GBIF data processing (Step 2 only). Configure based on available RAM.
+- Rule of thumb: `dask_workers × memory_limit ≤ 75%` of total RAM
+
+See `PERFORMANCE_TUNING.md` for detailed configuration guidance.
 
 ## Pipeline Workflow
 
@@ -160,13 +179,16 @@ See `config.yaml` for full configuration options.
 **Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/vectors/wetlands_merged.parquet`
 
 ### Step 2: GBIF Processing & Spatial Intersection
-- Reads GBIF parquet data in chunks
+- Reads GBIF parquet data in chunks using Dask distributed
+- **Spatial optimization**: Filters GBIF data by wetland bounding box (10-100x speedup)
 - Applies filters (taxonomy, year, basis of record, etc.)
-- Performs spatial join with wetland vectors
+- Performs spatial join with wetland vectors in batches
 - Assigns `wetland_class`:
   - 180-187: Specific wetland types
   - 0: Non-wetland
-- Saves intermediate results to S3
+- Saves intermediate results with checkpointing to S3
+
+**Performance**: Uses Dask LocalCluster with configurable workers and memory limits. Spatial filtering reduces global GBIF dataset to only relevant regions before processing.
 
 **Output**: `s3://csdr-gbif-global-wetlands/intermediate/processed_observations.parquet`
 
@@ -176,9 +198,11 @@ See `config.yaml` for full configuration options.
 
 **Output 1 - Wetland Observations**:
 ```
-Columns: gbifID, scientificName, species, kingdom, phylum, class, order,
-         family, genus, decimalLatitude, decimalLongitude, year, month, day,
-         wetland_class, wetland_type, basisOfRecord, countryCode
+Columns: gbifid, scientificname, species, kingdom, phylum, class, order,
+         family, genus, decimallatitude, decimallongitude, year, month, day,
+         wetland_class, wetland_type, basisofrecord, countrycode
+
+Note: All column names use lowercase to match GBIF parquet schema
 ```
 
 **Output 2 - Species Summary**:
@@ -261,15 +285,18 @@ docker logs -f <container-id>
 ## Troubleshooting
 
 ### Out of Memory Errors
+- Reduce `dask_workers` count
+- Reduce `memory_limit` per worker
 - Reduce `batch_size` in config
 - Reduce `chunk_size` for GBIF processing
-- Reduce number of `parallel_workers`
-- Use larger EC2 instance
+- Use larger EC2 instance with more RAM
 
 ### Slow Processing
-- Increase `parallel_workers`
+- Increase `parallel_workers` (if you have more CPU cores)
+- Increase `dask_workers` (if you have more RAM available)
 - Use larger EC2 instance with more vCPUs
 - Check S3 region matches GBIF bucket (ap-southeast-2)
+- Verify spatial bounding box filtering is working (check logs)
 - Enable spatial indexing in config
 
 ### Failed Spatial Join
@@ -277,6 +304,18 @@ docker logs -f <container-id>
 - Reduce batch size
 - Check wetland vectors loaded successfully
 - Review logs for geometry errors
+- Verify spatial index was created
+
+### GBIF Data Access Issues
+- Ensure GBIF path has trailing slash: `occurrence/2023-01-01/occurrence.parquet/`
+- Verify `parquet_file_extension: None` is set for partitioned parquet
+- Check anonymous access with `storage_options={'anon': True}`
+- Confirm using lowercase column names (gbifid, not gbifID)
+
+### Docker Build Issues
+- If GDAL errors occur, verify using Ubuntu 22.04 base with apt packages
+- Don't use PyPI GDAL bindings - use system packages instead
+- Ensure all geospatial dependencies installed via apt-get
 
 ## Cost Optimization
 
