@@ -24,8 +24,12 @@ ENV C_INCLUDE_PATH=/usr/include/gdal
 # Upgrade pip
 RUN pip install --upgrade pip setuptools wheel
 
+# Install numpy first (required for GDAL)
+RUN pip install numpy>=1.24.0
+
 # Install GDAL Python bindings matching system GDAL version
-RUN pip install GDAL==$(gdal-config --version)
+# Use --no-build-isolation to avoid setuptools issues
+RUN pip install --no-build-isolation GDAL==$(gdal-config --version)
 
 # Copy requirements file
 COPY requirements.txt .

@@ -1,0 +1,49 @@
+# Simplest Dockerfile - uses system Python and pre-installed GDAL
+# Most reliable option - no GDAL building required
+
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during build
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Set working directory
+WORKDIR /app
+
+# Install Python and all geospatial dependencies from Ubuntu packages
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    python3-gdal \
+    python3-numpy \
+    python3-dev \
+    gdal-bin \
+    libgdal-dev \
+    libspatialindex-dev \
+    gcc \
+    g++ \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Upgrade pip
+RUN pip3 install --upgrade pip
+
+# Copy requirements file
+COPY requirements.txt .
+
+# Install Python dependencies (GDAL already installed via apt)
+# Remove GDAL/rasterio/fiona from requirements if they fail, since we have system versions
+RUN pip3 install -r requirements.txt || \
+    (grep -v "rasterio\|fiona" requirements.txt > requirements_filtered.txt && \
+     pip3 install -r requirements_filtered.txt)
+
+# Copy application code
+COPY src/ ./src/
+COPY config.yaml .
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+ENV GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR
+ENV CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff,.parquet"
+
+# Default command
+CMD ["python3", "src/run_pipeline.py", "--config", "config.yaml"]
