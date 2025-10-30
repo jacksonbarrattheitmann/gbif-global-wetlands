@@ -89,23 +89,20 @@ def load_partition_dataframe(
     raise ValueError(f"Unsupported partition summary format: {fmt}")
 
 
-def aggregate_chunk(df: pd.DataFrame, taxonomy_cols: List[str], numeric_cols: List[str]) -> pd.DataFrame:
-    """Aggregate a dataframe chunk by species."""
-    agg_map = {col: 'sum' for col in numeric_cols}
-    for col in taxonomy_cols:
-        agg_map[col] = 'first'
-    aggregated = df.groupby('species', as_index=False).agg(agg_map)
+def aggregate_chunk(df: pd.DataFrame, group_cols: List[str], numeric_cols: List[str]) -> pd.DataFrame:
+    """Aggregate a dataframe chunk by species and ecoregion."""
+    aggregated = df.groupby(group_cols, as_index=False)[numeric_cols].sum()
     aggregated[numeric_cols] = aggregated[numeric_cols].fillna(0).astype(np.int64)
     return aggregated
 
 
-def combine_aggregates(current: pd.DataFrame, new_chunk: pd.DataFrame, taxonomy_cols: List[str], numeric_cols: List[str]) -> pd.DataFrame:
+def combine_aggregates(current: pd.DataFrame, new_chunk: pd.DataFrame, group_cols: List[str], numeric_cols: List[str]) -> pd.DataFrame:
     """Combine two aggregated dataframes safely."""
     if current is None:
         return new_chunk
 
     combined = pd.concat([current, new_chunk], ignore_index=True)
-    return aggregate_chunk(combined, taxonomy_cols, numeric_cols)
+    return aggregate_chunk(combined, group_cols, numeric_cols)
 
 
 def finalise_summary(summary: pd.DataFrame, numeric_cols: List[str]) -> pd.DataFrame:
@@ -160,12 +157,16 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
 
     # Infer taxonomy and numeric columns from the first file
     first_df = load_partition_dataframe(config, partition_files[0])
-    taxonomy_cols = [
-        col for col in first_df.columns
-        if not col.startswith(NUMERIC_PREFIX) and col not in ('species', 'total_observations', 'wetland_observations', 'wetland_fraction')
-    ]
-    taxonomy_cols = [col for col in taxonomy_cols if col != 'species']
-    numeric_cols = [col for col in first_df.columns if col.startswith(NUMERIC_PREFIX)]
+    group_cols = ['species', 'ecoregion']
+    missing_group_cols = [col for col in group_cols if col not in first_df.columns]
+    if missing_group_cols:
+        raise ValueError(
+            f"Partition summary is missing required columns: {', '.join(missing_group_cols)}"
+        )
+
+    numeric_cols = sorted([col for col in first_df.columns if col.startswith(NUMERIC_PREFIX)])
+    if not numeric_cols:
+        raise ValueError("No wetland class columns found in partition summary files.")
 
     aggregated: pd.DataFrame | None = None
     chunk_size = config['processing']['aggregation']['chunk_size']
@@ -178,13 +179,15 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
             missing_numeric = [col for col in numeric_cols if col not in df.columns]
             for col in missing_numeric:
                 df[col] = 0
+            df = df[group_cols + numeric_cols].copy()
+            df['ecoregion'] = df['ecoregion'].astype(np.int64)
             df[numeric_cols] = df[numeric_cols].fillna(0).astype(np.int64)
             chunk_frames.append(df)
 
         chunk_df = pd.concat(chunk_frames, ignore_index=True)
-        chunk_agg = aggregate_chunk(chunk_df, taxonomy_cols, numeric_cols)
+        chunk_agg = aggregate_chunk(chunk_df, group_cols, numeric_cols)
 
-        aggregated = combine_aggregates(aggregated, chunk_agg, taxonomy_cols, numeric_cols)
+        aggregated = combine_aggregates(aggregated, chunk_agg, group_cols, numeric_cols)
 
         del chunk_frames
         del chunk_df
@@ -196,8 +199,9 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
         logger.error("Aggregation produced no data.")
         raise SystemExit(1)
 
+    aggregated['ecoregion'] = aggregated['ecoregion'].astype(np.int64)
     aggregated = finalise_summary(aggregated, numeric_cols)
-    aggregated = aggregated.sort_values('species').reset_index(drop=True)
+    aggregated = aggregated.sort_values(['species', 'ecoregion']).reset_index(drop=True)
 
     return aggregated, numeric_cols
 

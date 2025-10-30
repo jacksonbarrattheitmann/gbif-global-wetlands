@@ -9,8 +9,10 @@ species summaries.
 import argparse
 import gc
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
@@ -26,6 +28,7 @@ from utils import (
     download_from_s3,
     ensure_directory,
     get_s3_client,
+    get_ecoregion_s3_key,
     load_config,
     s3_object_exists,
     setup_logging,
@@ -76,6 +79,32 @@ def ensure_local_cog(config: Dict[str, Any]) -> Path:
         )
 
     logger.info(f"Downloading wetlands COG from s3://{bucket}/{s3_key}")
+    download_from_s3(bucket, s3_key, str(cog_path), s3_client=s3_client)
+    return cog_path
+
+
+def ensure_local_ecoregion_cog(config: Dict[str, Any]) -> Path:
+    """
+    Ensure the ecoregion COG is available locally. If missing, download from S3.
+    """
+    eco_config = config.get('ecoregion', {})
+    if not eco_config.get('enabled', True):
+        raise RuntimeError("Ecoregion sampling has been disabled in configuration.")
+
+    cog_path = Path(config['local_storage']['ecoregion_cog_path'])
+    if cog_path.exists():
+        return cog_path
+
+    bucket = config['s3']['bucket']
+    s3_key = get_ecoregion_s3_key(config)
+
+    s3_client = get_s3_client(config['s3']['region'])
+    if not s3_object_exists(bucket, s3_key, s3_client=s3_client):
+        raise FileNotFoundError(
+            f"Ecoregion COG not found locally ({cog_path}) or on S3 (s3://{bucket}/{s3_key})."
+        )
+
+    logger.info(f"Downloading ecoregion COG from s3://{bucket}/{s3_key}")
     download_from_s3(bucket, s3_key, str(cog_path), s3_client=s3_client)
     return cog_path
 
@@ -154,17 +183,15 @@ def filter_gbif_partition(df: pd.DataFrame, config: Dict[str, Any], bounds: Tupl
     return df
 
 
-def sample_wetlands(
+def sample_raster(
     dataset: rasterio.io.DatasetReader,
     df: pd.DataFrame,
-    config: Dict[str, Any],
+    chunk_size: int,
+    fallback: int,
 ) -> np.ndarray:
     """
-    Sample wetland classes from the COG for each observation in the dataframe.
+    Sample integer raster values for each observation in the dataframe.
     """
-    chunk_size = config['gbif']['sampling']['chunk_size']
-    fallback = config['gbif']['sampling'].get('fallback_class', 0)
-
     lons = df['decimallongitude'].to_numpy(dtype=float)
     lats = df['decimallatitude'].to_numpy(dtype=float)
 
@@ -194,27 +221,24 @@ def sample_wetlands(
 
 def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFrame:
     """
-    Build per-species summary counts for each wetland class.
+    Build per-species, per-ecoregion summary counts for each wetland class.
     """
-    taxonomy_cols = [
-        'species',
-        'scientificname',
-        'kingdom',
-        'phylum',
-        'class',
-        'order',
-        'family',
-        'genus',
-    ]
-
     summary = (
-        df.groupby(['species', 'wetland_class'])
+        df.groupby(['species', 'ecoregion', 'wetland_class'])
         .size()
         .rename('count')
         .reset_index()
     )
 
-    pivot = summary.pivot(index='species', columns='wetland_class', values='count').fillna(0)
+    pivot = (
+        summary.pivot_table(
+            index=['species', 'ecoregion'],
+            columns='wetland_class',
+            values='count',
+            fill_value=0,
+            aggfunc='sum',
+        )
+    )
 
     for cls in wetland_classes:
         if cls not in pivot.columns:
@@ -222,29 +246,15 @@ def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFr
 
     pivot = pivot[sorted(pivot.columns)]
     pivot = pivot.astype(np.int64)
+    pivot = pivot.reset_index()
 
-    taxonomy = (
-        df[taxonomy_cols]
-        .drop_duplicates(subset=['species'])
-        .set_index('species')
-    )
+    rename_map = {cls: f"class_{cls}" for cls in wetland_classes}
+    pivot = pivot.rename(columns=rename_map)
 
-    combined = taxonomy.join(pivot, how='left')
+    class_columns = [rename_map[cls] for cls in wetland_classes]
+    pivot['total_observations'] = pivot[class_columns].sum(axis=1).astype(np.int64)
 
-    class_columns = [col for col in combined.columns if isinstance(col, int)]
-    if class_columns:
-        combined[class_columns] = combined[class_columns].fillna(0).astype(np.int64)
-    else:
-        class_columns = []
-    combined['total_observations'] = combined[class_columns].sum(axis=1).astype(np.int64) if class_columns else 0
-
-    combined = combined.reset_index()
-
-    # Rename class columns to avoid leading numeric column names
-    rename_map = {cls: f"class_{cls}" for cls in class_columns}
-    combined = combined.rename(columns=rename_map)
-
-    return combined
+    return pivot
 
 
 def save_partition_summary(
@@ -299,82 +309,124 @@ def process_partitions(config: Dict[str, Any]) -> None:
     cog_path = ensure_local_cog(config)
     wetland_classes = sorted(int(k) for k in config['wetlands']['wetland_classes'].keys())
 
-    with rasterio.open(cog_path) as dataset:
-        bounds = dataset.bounds
-        logger.info(
-            f"Wetlands COG bounds: "
-            f"lon [{bounds.left:.2f}, {bounds.right:.2f}], "
-            f"lat [{bounds.bottom:.2f}, {bounds.top:.2f}]"
+    partitions = get_gbif_partition_files(config)
+    if not partitions:
+        logger.warning("No GBIF partitions found to process.")
+        return
+
+    columns = config['gbif']['columns']
+    gbif_bucket = config['gbif']['bucket']
+    skip_existing = config['processing']['gbif_processing'].get('skip_existing', True)
+    chunk_size = config['gbif']['sampling']['chunk_size']
+    wetland_fallback = config['gbif']['sampling'].get('fallback_class', 0)
+    ecoregion_fallback = config['ecoregion'].get('fallback_value', -1)
+
+    total_processed = 0
+    total_skipped = 0
+    total_empty = 0
+
+    ecoregion_cog_path = ensure_local_ecoregion_cog(config)
+
+    with rasterio.open(cog_path) as wetland_dataset:
+        wetland_bounds = wetland_dataset.bounds
+    with rasterio.open(ecoregion_cog_path) as ecoregion_dataset:
+        ecoregion_bounds = ecoregion_dataset.bounds
+
+    combined_bounds = (
+        min(wetland_bounds.left, ecoregion_bounds.left),
+        min(wetland_bounds.bottom, ecoregion_bounds.bottom),
+        max(wetland_bounds.right, ecoregion_bounds.right),
+        max(wetland_bounds.top, ecoregion_bounds.top),
+    )
+
+    logger.info(
+        "Spatial coverage: "
+        f"lon [{combined_bounds[0]:.2f}, {combined_bounds[2]:.2f}], "
+        f"lat [{combined_bounds[1]:.2f}, {combined_bounds[3]:.2f}]"
+    )
+
+    parallel_workers = max(1, int(config['processing']['gbif_processing'].get('parallel_workers', 1)))
+
+    total_partitions = len(partitions)
+
+    def process_partition_task(idx: int, partition_key: str) -> Tuple[bool, bool]:
+        prefix = f"[Partition {idx}/{total_partitions}]"
+        s3_path = f"s3://{gbif_bucket}/{partition_key}"
+        logger.info(f"{prefix} Reading GBIF partition from {s3_path}")
+
+        df = pd.read_parquet(
+            s3_path,
+            columns=columns,
+            engine='pyarrow',
+            storage_options={'anon': True},
         )
 
-        partitions = get_gbif_partition_files(config)
-        if not partitions:
-            logger.warning("No GBIF partitions found to process.")
-            return
+        logger.info(f"{prefix} Loaded {len(df):,} rows before filtering.")
+        df = filter_gbif_partition(df, config, combined_bounds)
 
-        columns = config['gbif']['columns']
-        gbif_bucket = config['gbif']['bucket']
-        skip_existing = config['processing']['gbif_processing'].get('skip_existing', True)
+        if df.empty:
+            logger.info(f"{prefix} No records after filtering. Skipping.")
+            del df
+            gc.collect()
+            return False, True
 
-        total_processed = 0
-        total_skipped = 0
-        total_empty = 0
+        logger.info(f"{prefix} {len(df):,} rows after applying filters.")
 
+        with ExitStack() as stack:
+            wetland_ds = stack.enter_context(rasterio.open(cog_path))
+            ecoregion_ds = stack.enter_context(rasterio.open(ecoregion_cog_path))
+
+            wetland_values = sample_raster(wetland_ds, df, chunk_size, wetland_fallback)
+            ecoregion_values = sample_raster(ecoregion_ds, df, chunk_size, ecoregion_fallback)
+
+        df = df.assign(
+            wetland_class=wetland_values,
+            ecoregion=ecoregion_values.astype(np.int32),
+        )
+
+        summary_df = summarise_species(df, wetland_classes)
+        local_path, s3_path_summary = save_partition_summary(summary_df, idx, config)
+
+        logger.info(
+            f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows) "
+            f"and uploaded to {s3_path_summary}"
+        )
+
+        log_memory_usage(prefix)
+
+        del df
+        del summary_df
+        gc.collect()
+
+        return True, False
+
+    futures = []
+
+    with ThreadPoolExecutor(max_workers=parallel_workers) as executor:
         for idx, partition_key in enumerate(partitions, start=1):
-            prefix = f"[Partition {idx}/{len(partitions)}]"
+            prefix = f"[Partition {idx}/{total_partitions}]"
 
             if skip_existing and partition_summary_exists(idx, config):
                 total_skipped += 1
                 logger.info(f"{prefix} Summary exists. Skipping.")
                 continue
 
-            s3_path = f"s3://{gbif_bucket}/{partition_key}"
-            logger.info(f"{prefix} Reading GBIF partition from {s3_path}")
+            future = executor.submit(process_partition_task, idx, partition_key)
+            futures.append(future)
 
-            df = pd.read_parquet(
-                s3_path,
-                columns=columns,
-                engine='pyarrow',
-                storage_options={'anon': True},
-            )
-
-            logger.info(f"{prefix} Loaded {len(df):,} rows before filtering.")
-            df = filter_gbif_partition(df, config, (bounds.left, bounds.bottom, bounds.right, bounds.top))
-
-            if df.empty:
+        for future in as_completed(futures):
+            processed, empty = future.result()
+            if processed:
+                total_processed += 1
+            if empty:
                 total_empty += 1
-                logger.info(f"{prefix} No records after filtering. Skipping.")
-                del df
-                gc.collect()
-                continue
 
-            logger.info(f"{prefix} {len(df):,} rows after applying filters.")
-
-            wetland_values = sample_wetlands(dataset, df, config)
-            df = df.assign(wetland_class=wetland_values)
-
-            summary_df = summarise_species(df, wetland_classes)
-
-            local_path, s3_path_summary = save_partition_summary(summary_df, idx, config)
-
-            logger.info(
-                f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows) "
-                f"and uploaded to {s3_path_summary}"
-            )
-
-            total_processed += 1
-            log_memory_usage(prefix)
-
-            del df
-            del summary_df
-            gc.collect()
-
-        logger.info("=" * 80)
-        logger.info("GBIF PARTITION PROCESSING COMPLETE")
-        logger.info("=" * 80)
-        logger.info(f"Partitions processed: {total_processed}")
-        logger.info(f"Partitions skipped (existing summaries): {total_skipped}")
-        logger.info(f"Partitions with no data post-filter: {total_empty}")
+    logger.info("=" * 80)
+    logger.info("GBIF PARTITION PROCESSING COMPLETE")
+    logger.info("=" * 80)
+    logger.info(f"Partitions processed: {total_processed}")
+    logger.info(f"Partitions skipped (existing summaries): {total_skipped}")
+    logger.info(f"Partitions with no data post-filter: {total_empty}")
 
 
 def main(config_path: str = "config.yaml") -> None:

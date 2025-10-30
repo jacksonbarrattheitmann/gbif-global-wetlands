@@ -8,6 +8,7 @@ s3:
   # Folder paths (relative to bucket)
   wetland_tiles_raw: "wetlands_data/"
   wetland_cog: "wetlands_data/cog/"
+  ecoregion_cog: "ecoregion_data/resolve_ecoregion_2017.tif"
   intermediate: "intermediate/"
   gbif_summaries: "intermediate/gbif_summaries/"
   outputs: "outputs/"
@@ -19,6 +20,7 @@ local_storage:
   wetlands_tile_dir: "./local_data/wetlands_tiles"
   wetlands_cog_path: "./local_data/wetlands_global_cog.tif"
   wetlands_vrt_path: "./local_data/wetlands_global_mosaic.vrt"
+  ecoregion_cog_path: "./local_data/resolve_ecoregion_2017.tif"
   gbif_summary_dir: "./local_data/gbif_partition_summaries"
   temp_dir: "./local_data/tmp"
 
@@ -67,6 +69,11 @@ gbif:
     chunk_size: 50000       # Number of points to sample from raster in each batch
     fallback_class: 0       # Class to assign when raster returns nodata
 
+# Terrestrial Ecoregion Configuration
+ecoregion:
+  enabled: true
+  fallback_value: -1        # Value to assign when raster returns nodata
+
 # Wetland Tile Configuration
 wetlands:
   process_all: true
@@ -103,9 +110,9 @@ processing:
     rebuild: false         # Rebuild COG even if files already exist
 
   gbif_processing:
-    parallel_workers: 2    # Number of GBIF partitions to process concurrently
-    skip_existing: true    # Skip GBIF summaries that already exist
-    max_partitions: null   # Optional cap for testing
+    parallel_workers: 6    # Number of GBIF partitions to process concurrently
+    skip_existing: false    # Skip GBIF summaries that already exist
+    max_partitions: 6   # Optional cap for testing
 
   aggregation:
     chunk_size: 250        # Number of partition summaries to load at once when aggregating

@@ -301,6 +301,19 @@ def build_s3_path(bucket: str, *parts: str) -> str:
     return f"s3://{bucket}/{path}"
 
 
+def get_ecoregion_s3_key(config: Dict[str, Any]) -> str:
+    """
+    Retrieve the configured ecoregion COG key relative to the project bucket.
+
+    Args:
+        config: Configuration dictionary
+
+    Returns:
+        S3 key for the ecoregion COG
+    """
+    return config['s3']['ecoregion_cog'].lstrip('/')
+
+
 def get_wetland_class_name(wetland_class: int, config: Dict[str, Any]) -> str:
     """
     Get human-readable wetland class name
@@ -347,7 +360,7 @@ def validate_config(config: Dict[str, Any]) -> bool:
     Returns:
         True if valid, raises ValueError if invalid
     """
-    required_sections = ['s3', 'gbif', 'wetlands', 'processing', 'outputs', 'local_storage']
+    required_sections = ['s3', 'gbif', 'ecoregion', 'wetlands', 'processing', 'outputs', 'local_storage']
 
     for section in required_sections:
         if section not in config:
@@ -356,7 +369,7 @@ def validate_config(config: Dict[str, Any]) -> bool:
     # Validate S3 config
     s3_config = config['s3']
     required_s3_fields = ['bucket', 'region', 'wetland_tiles_raw',
-                          'wetland_cog', 'intermediate', 'gbif_summaries', 'outputs']
+                          'wetland_cog', 'ecoregion_cog', 'intermediate', 'gbif_summaries', 'outputs']
     for field in required_s3_fields:
         if field not in s3_config:
             raise ValueError(f"Missing required S3 config field: {field}")
@@ -364,7 +377,7 @@ def validate_config(config: Dict[str, Any]) -> bool:
     # Validate local storage config
     local_storage = config['local_storage']
     required_local_fields = ['base_dir', 'wetlands_tile_dir', 'wetlands_cog_path',
-                             'wetlands_vrt_path', 'gbif_summary_dir', 'temp_dir']
+                             'wetlands_vrt_path', 'ecoregion_cog_path', 'gbif_summary_dir', 'temp_dir']
     for field in required_local_fields:
         if field not in local_storage:
             raise ValueError(f"Missing required local_storage config field: {field}")
@@ -374,6 +387,13 @@ def validate_config(config: Dict[str, Any]) -> bool:
     if not wetlands_config.get('process_all', False):
         if not wetlands_config.get('tile_folders'):
             raise ValueError("tile_folders must be specified when process_all is False")
+
+    # Validate ecoregion config
+    ecoregion_config = config['ecoregion']
+    if 'enabled' not in ecoregion_config:
+        raise ValueError("Ecoregion configuration must include 'enabled'")
+    if ecoregion_config.get('enabled', True) and not config['s3'].get('ecoregion_cog'):
+        raise ValueError("Ecoregion sampling is enabled but s3.ecoregion_cog is not configured")
 
     logger.info("Configuration validated successfully")
     return True

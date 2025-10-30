@@ -15,13 +15,14 @@ All phases (1-4) have been implemented and tested:
 - GDAL-based wetland mosaic pipeline that produces a single Cloud-Optimized GeoTIFF (COG)
 - Local caching strategy for wetland tiles with resumable downloads and rebuild toggles
 - Chunked raster sampling of GBIF partitions with configurable batching to cap memory use
+- Dual raster sampling (wetlands + Resolve ecoregions) to support species-by-ecoregion wetland summaries
 - Per-partition species summaries persisted to both local storage and S3 for easy resume/skip logic
 - Deterministic global aggregation that streams partition summaries in batches to limit RAM pressure
 - Comprehensive logging of memory usage and runtime checkpoints across every stage
 - Documentation-driven configuration (config.yaml, README, project_plan) kept in sync with implementation
 
 ## Project Overview
-This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset. The goal is to identify which species observations occur in wetland habitats and summarize species' wetland vs. non-wetland habitat use patterns.
+This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset and Resolve terrestrial ecoregions. The goal is to identify which species observations occur in wetland habitats, contextualise them by ecoregion, and summarize species' wetland vs. non-wetland habitat use patterns.
 
 ## Tech Stack
 
@@ -87,6 +88,12 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
   - 186: Salt marsh
   - 187: Tidal flat
 
+### Ecoregion Data
+- **Source**: Resolve Ecoregions (2017 release) - hosted in project S3 bucket
+- **Format**: Single Cloud-Optimized GeoTIFF (`ecoregion_data/resolve_ecoregion_2017.tif`)
+- **Value range**: Integer IDs 0-846 representing unique terrestrial ecoregions
+- **Notes**: Nodata values are mapped to configurable fallback (default -1) during sampling
+
 ## Analysis Workflow Overview
 
 ```
@@ -116,8 +123,8 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 ┌─────────────────────────────────────────────────────────────────┐
 │    3. RASTER SAMPLING & PARTITION SUMMARIES                      │
 ├─────────────────────────────────────────────────────────────────┤
-│ • Sample wetlands COG at GBIF coordinates (chunked)              │
-│ • Build per-species counts for each wetland class                │
+│ • Sample wetlands + ecoregion COGs at GBIF coordinates (chunked) │
+│ • Build per-species, per-ecoregion counts for each wetland class │
 │ • Persist summaries locally and to s3://.../gbif_summaries/      │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
@@ -125,7 +132,7 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 │               4. GLOBAL AGGREGATION                              │
 ├─────────────────────────────────────────────────────────────────┤
 │ • Stream partition summaries in batches                          │
-│ • Sum class counts into global per-species statistics            │
+│ • Sum class counts into global species+ecoregion statistics      │
 │ • Export final CSV + analytics to outputs/                       │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -148,14 +155,15 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 4. Retain only the columns required for downstream summaries (taxonomy + location).
 
 ### Step 3: Raster Sampling & Partition Summaries
-1. Sample the wetlands COG for each record in batches (`gbif.sampling.chunk_size`) to bind memory usage (~6 GB at default settings).
-2. Replace nodata with the configured fallback class (0) so all observations receive a deterministic wetland assignment.
-3. Generate per-species counts for each raster class (`class_0`, `class_180`, ... `class_187`) plus totals.
-4. Persist each partition summary locally **and** to `s3://{bucket}/intermediate/gbif_summaries/`, enabling restart/skip semantics.
+1. Sample the wetlands and ecoregion COGs for each record in batches (`gbif.sampling.chunk_size`) to bind memory usage (~6 GB at default settings).
+2. Replace nodata with the configured fallback values (wetland fallback class and ecoregion fallback value) so all observations receive deterministic assignments.
+3. Generate per-species, per-ecoregion counts for each wetland raster class (`class_0`, `class_180`, ... `class_187`) plus totals.
+4. Execute partition sampling concurrently using `processing.gbif_processing.parallel_workers` threads.
+5. Persist each partition summary locally **and** to `s3://{bucket}/intermediate/gbif_summaries/`, enabling restart/skip semantics.
 
 ### Step 4: Global Aggregation
 1. Stream partition summaries in batches (`processing.aggregation.chunk_size`) to keep RAM under ~8 GB.
-2. Sum numeric columns by species while propagating the first non-null taxonomy metadata.
+2. Sum numeric columns by species and ecoregion to build global summaries.
 3. Calculate helper metrics (`wetland_observations`, `wetland_fraction`) and export the final CSV/Parquet to the outputs directory.
 
 ## Implementation Strategy
@@ -193,11 +201,13 @@ This approach validates the entire pipeline logic before committing to the full 
 s3:
   wetland_tiles_raw: "wetlands_data/"
   wetland_cog: "wetlands_data/cog/"
+  ecoregion_cog: "ecoregion_data/resolve_ecoregion_2017.tif"
   gbif_summaries: "intermediate/gbif_summaries/"
 
 local_storage:
   wetlands_tile_dir: "./local_data/wetlands_tiles"
   wetlands_cog_path: "./local_data/wetlands_global_cog.tif"
+  ecoregion_cog_path: "./local_data/resolve_ecoregion_2017.tif"
   gbif_summary_dir: "./local_data/gbif_partition_summaries"
 
 gbif:
@@ -215,6 +225,10 @@ processing:
     skip_existing: true
   aggregation:
     chunk_size: 250
+
+ecoregion:
+  enabled: true
+  fallback_value: -1
 ```
 
 Build workflow scripts:

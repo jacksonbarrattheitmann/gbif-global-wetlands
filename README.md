@@ -9,10 +9,11 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 **Data Sources**:
 - **GBIF**: Global occurrence data from AWS public bucket (`s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/`)
 - **Wetlands**: Zhang et al. (2023) global wetlands dataset (961 GeoTIFF tiles, 30m resolution)
+- **Ecoregions**: Resolve 2017 terrestrial ecoregions (single global COG at `ecoregion_data/resolve_ecoregion_2017.tif`, integer IDs 0-846)
 
 **Outputs**:
-1. **Partition Species Summaries**: Per-partition (≈2,000 files) counts of observations per species per wetland raster class
-2. **Global Species Summary**: Aggregated per-species counts for classes 0 and 180-187, plus wetland totals/fractions (CSV)
+1. **Partition Species Summaries**: Per-partition (≈2,000 files) counts of observations per species *and ecoregion* for each wetland raster class
+2. **Global Species Summary**: Aggregated per-species, per-ecoregion counts for classes 0 and 180-187, plus wetland totals/fractions (CSV)
 
 ## Repository Structure
 
@@ -57,15 +58,16 @@ gbif-global-wetlands/
 ### Step 2: GBIF Partition Sampling
 - Streams GBIF parquet partitions from the public bucket
 - Applies filters (taxonomy, year, basis of record, taxon rank, coordinate validity)
-- Samples the wetlands COG at each point (chunked batches) assigning classes 0, 180-187
-- Aggregates counts per species and wetland class for that partition
+- Samples the wetlands COG (classes 0, 180-187) and the ecoregion COG (IDs 0-846) at each point using chunked batches
+- Aggregates counts per species, per ecoregion, per wetland class for that partition
+- Executes partition processing concurrently using `processing.gbif_processing.parallel_workers`
 - Saves each summary locally and to `intermediate/gbif_summaries/`
 
 **Output Directory**: `s3://csdr-gbif-global-wetlands/intermediate/gbif_summaries/gbif_partition_summary_*.parquet`
 
 ### Step 3: Global Aggregation
 - Reads partition summaries in configurable batches
-- Sums per-species counts across all partitions and computes wetland totals/fractions
+- Sums per-species, per-ecoregion counts across all partitions and computes wetland totals/fractions
 - Exports the final global species summary (CSV by default) to the outputs bucket
 
 **Output**: `s3://csdr-gbif-global-wetlands/outputs/species_wetland_counts.csv`
@@ -87,6 +89,7 @@ aws s3 mb s3://csdr-gbif-global-wetlands --region ap-southeast-2
 ```bash
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/cog/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key ecoregion_data/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key intermediate/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key intermediate/gbif_summaries/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key outputs/
@@ -99,6 +102,7 @@ s3://csdr-gbif-global-wetlands/
 ├── wetlands_data/                  # Raw GeoTIFF tiles + COG
 │   ├── [folder]/                   # e.g., GWL_FCS30_2020_E95_E120
 │   └── cog/                        # Global wetlands COG output
+├── ecoregion_data/                 # Resolve ecoregion COG
 ├── intermediate/
 │   └── gbif_summaries/             # Per-partition species summaries
 ├── outputs/                        # Final CSV/Parquet outputs
@@ -603,19 +607,19 @@ aws s3 cp s3://csdr-gbif-global-wetlands/outputs/ ./outputs/ --recursive
 
 ## Output Schema
 
-**Wetland Observations Table** (wetland_class > 0):
+**Partition Species Summary**:
 ```
-gbifid, scientificname, species, kingdom, phylum, class, order, family, genus,
-decimallatitude, decimallongitude, coordinateuncertaintyinmeters,
-year, month, day, eventdate, wetland_class, wetland_type, basisofrecord, countrycode
+species, ecoregion,
+class_0, class_180, class_181, class_182, class_183, class_184,
+class_185, class_186, class_187, total_observations
 ```
 
-**Species Summary Table**:
+**Global Species-Ecoregion Summary**:
 ```
-species, kingdom, phylum, class, order, family, genus,
-n_wetland_obs, n_non_wetland_obs, total_obs, prop_wetland,
-n_permanent_water, n_swamp, n_marsh, n_flooded_flat, n_saline_wetland,
-n_mangrove_forest, n_salt_marsh, n_tidal_flat
+species, ecoregion,
+class_0, class_180, class_181, class_182, class_183, class_184,
+class_185, class_186, class_187,
+wetland_observations, total_observations, wetland_fraction
 ```
 
 *Note: All column names use lowercase to match GBIF parquet schema*
