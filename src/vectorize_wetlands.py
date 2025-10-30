@@ -334,6 +334,9 @@ def main(config_path: str = "config.yaml"):
                 tile_s3_key, _, _, tile_index, _ = future_to_tile[future]
                 tiles_processed += 1
 
+                # Initialize gdf to None for clean state each iteration
+                gdf = None
+
                 try:
                     result = future.result()
 
@@ -381,6 +384,10 @@ def main(config_path: str = "config.yaml"):
                         # Empty GeoDataFrame (shouldn't happen with our logic, but handle it)
                         tiles_no_data += 1
                         logger.warning(f"Tile returned empty GeoDataFrame instead of None")
+
+                        # Explicitly delete gdf to free memory
+                        del gdf
+
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
@@ -390,6 +397,11 @@ def main(config_path: str = "config.yaml"):
                     logger.error(f"Error processing tile {tile_index}: {str(e)}")
                     import traceback
                     logger.error(traceback.format_exc())
+
+                    # Clean up gdf if it was created before the exception
+                    if gdf is not None:
+                        del gdf
+                        gdf = None
 
         logger.info("=" * 80)
         logger.info("VECTORIZATION COMPLETE")
