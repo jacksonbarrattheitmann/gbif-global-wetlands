@@ -92,9 +92,8 @@ wetlands:
 
   cog:
     filename: "wetlands_global_cog.tif"
-    compression: "LZW"
+    compression: "DEFLATE"
     blocksize: 512
-    overview_levels: [2, 4, 8, 16]
     dtype: "uint16"
     nodata: 0
 

@@ -155,6 +155,9 @@ def build_vrt(file_list_path: Path, vrt_path: Path) -> None:
     """Build a VRT mosaic from a list of wetland tiles."""
     cmd = [
         "gdalbuildvrt",
+        "-config",
+        "GDAL_VRT_SKIP_NON_CONTRIBUTING_SOURCES",
+        "YES",
         "-input_file_list",
         str(file_list_path),
         str(vrt_path),
@@ -176,9 +179,8 @@ def build_vrt(file_list_path: Path, vrt_path: Path) -> None:
 def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) -> None:
     """Convert the VRT mosaic into a Cloud Optimized GeoTIFF."""
     cog_config = config['wetlands']['cog']
-    compression = cog_config.get('compression', 'LZW')
     blocksize = cog_config.get('blocksize', 512)
-    overview_levels = cog_config.get('overview_levels', [])
+    threads = max(1, (os.cpu_count() or 2) - 1)
 
     ensure_parent_directory(cog_path)
 
@@ -187,18 +189,16 @@ def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) 
         "-of",
         "COG",
         "-co",
-        f"COMPRESS={compression}",
-        "-co",
         f"BLOCKSIZE={blocksize}",
         "-co",
         "BIGTIFF=YES",
         "-co",
         "RESAMPLING=NEAREST",
+        "-co",
+        "COMPRESS=DEFLATE",
+        "-co",
+        f"NUM_THREADS={threads}",
     ]
-
-    if overview_levels:
-        levels = ",".join(str(level) for level in overview_levels)
-        cmd.extend(["-co", f"LEVELS={levels}"])
 
     cmd.extend([str(vrt_path), str(cog_path)])
 
