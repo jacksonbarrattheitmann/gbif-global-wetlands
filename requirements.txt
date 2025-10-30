@@ -27,6 +27,7 @@ awswrangler==3.7.3
 pyyaml==6.0.1
 tqdm==4.66.2
 loguru==0.7.2
+psutil==5.9.8
 
 # Optional - for testing
 pytest==8.1.1

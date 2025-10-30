@@ -18,12 +18,57 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from loguru import logger
 import sys
+import psutil
+import os
 
 from utils import (
     load_config, setup_logging, get_s3_client,
     get_wetland_tile_list, build_s3_path,
     download_from_s3, upload_to_s3
 )
+
+
+def log_memory_usage():
+    """Log current memory usage"""
+    process = psutil.Process(os.getpid())
+    mem_info = process.memory_info()
+    mem_mb = mem_info.rss / 1024 / 1024
+    mem_percent = process.memory_percent()
+
+    # Get system memory
+    vm = psutil.virtual_memory()
+    system_used_gb = vm.used / 1024 / 1024 / 1024
+    system_total_gb = vm.total / 1024 / 1024 / 1024
+    system_percent = vm.percent
+
+    logger.info(f"Memory - Process: {mem_mb:.1f} MB ({mem_percent:.1f}%), "
+               f"System: {system_used_gb:.1f}/{system_total_gb:.1f} GB ({system_percent:.1f}%)")
+
+
+def partition_exists(tile_s3_key: str, config: Dict[str, Any]) -> bool:
+    """
+    Check if partition already exists in S3 for this tile
+
+    Args:
+        tile_s3_key: Full S3 key to the tile file
+        config: Configuration dictionary
+
+    Returns:
+        True if partition exists, False otherwise
+    """
+    tile_name = Path(tile_s3_key).name
+    partition_name = Path(tile_name).stem
+
+    bucket = config['s3']['bucket']
+    s3_key = f"{config['s3']['wetland_vectors']}wetlands_partitioned/{partition_name}.parquet"
+
+    s3_client = get_s3_client(config['s3']['region'])
+
+    try:
+        s3_client.head_object(Bucket=bucket, Key=s3_key)
+        return True
+    except:
+        return False
 
 
 def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
@@ -125,8 +170,15 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
 def vectorize_tile_wrapper(args):
     """Wrapper for multiprocessing"""
     tile_s3_key, config, temp_dir, tile_index, total_tiles = args
+
+    tile_name = Path(tile_s3_key).name
+
+    # Check if partition already exists
+    if partition_exists(tile_s3_key, config):
+        logger.info(f"SKIPPING tile [{tile_index}/{total_tiles}]: {tile_name} - partition already exists")
+        return "SKIPPED"
+
     try:
-        tile_name = Path(tile_s3_key).name
         logger.info(f"Processing tile [{tile_index}/{total_tiles}]: {tile_name}")
         return vectorize_tile(tile_s3_key, config, temp_dir)
     except Exception as e:
@@ -239,7 +291,9 @@ def main(config_path: str = "config.yaml"):
 
         # Track statistics
         tiles_processed = 0
+        tiles_skipped = 0
         tiles_with_data = 0
+        tiles_no_data = 0
         total_features = 0
         saved_partitions = []
 
@@ -256,7 +310,18 @@ def main(config_path: str = "config.yaml"):
                 tiles_processed += 1
 
                 try:
-                    gdf = future.result()
+                    result = future.result()
+
+                    # Handle skipped tiles
+                    if result == "SKIPPED":
+                        tiles_skipped += 1
+                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
+                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
+                                  f"{tiles_no_data} without data)")
+                        log_memory_usage()
+                        continue
+
+                    gdf = result
 
                     # Save immediately if data exists
                     if gdf is not None and len(gdf) > 0:
@@ -273,9 +338,16 @@ def main(config_path: str = "config.yaml"):
                         # Explicitly delete gdf to free memory
                         del gdf
 
-                    logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed, "
-                              f"{tiles_with_data} with wetland data, "
-                              f"{total_features} total features saved")
+                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
+                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
+                                  f"{tiles_no_data} without data, {total_features} features)")
+                        log_memory_usage()
+                    else:
+                        tiles_no_data += 1
+                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
+                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
+                                  f"{tiles_no_data} without data)")
+                        log_memory_usage()
 
                 except Exception as e:
                     logger.error(f"Error processing tile {tile_index}: {str(e)}")
@@ -283,9 +355,11 @@ def main(config_path: str = "config.yaml"):
         logger.info("=" * 80)
         logger.info("VECTORIZATION COMPLETE")
         logger.info("=" * 80)
-        logger.info(f"Tiles processed: {tiles_processed}")
-        logger.info(f"Tiles with wetland data: {tiles_with_data}")
-        logger.info(f"Total features saved: {total_features}")
+        logger.info(f"Total tiles processed: {tiles_processed}/{total_tiles}")
+        logger.info(f"  - Skipped (already existed): {tiles_skipped}")
+        logger.info(f"  - Newly processed with data: {tiles_with_data}")
+        logger.info(f"  - Newly processed without data: {tiles_no_data}")
+        logger.info(f"Total features saved (this run): {total_features}")
         logger.info(f"Partitions saved to: s3://{config['s3']['bucket']}/"
                    f"{config['s3']['wetland_vectors']}wetlands_partitioned/")
         logger.info("=" * 80)
