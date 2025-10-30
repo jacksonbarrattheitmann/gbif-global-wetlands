@@ -55,9 +55,6 @@ gbif:
     - "countrycode"
     - "taxonrank"
 
-  # Processing parameters
-  chunk_size: 1000000  # Number of records per chunk
-
 # Wetland Tile Configuration
 wetlands:
   # For testing: set process_all to false and specify folder(s) to process
@@ -91,18 +88,18 @@ wetlands:
 
 # Processing Configuration
 processing:
-  parallel_workers: 14  # Number of parallel processes for tile vectorization
-  dask_workers: 8  # Number of Dask workers
-  memory_limit: "12GB"  # Memory limit per Dask worker
+  # Tile Vectorization (Step 1)
+  vectorization:
+    parallel_workers: 8  # Number of tiles to process in parallel (use number of CPU cores)
 
-  # Spatial join parameters
-  spatial_join:
-    predicate: "within"  # or "intersects"
-    batch_size: 500000  # Number of GBIF points per spatial join batch
+  # GBIF Processing (Step 2)
+  gbif_processing:
+    parallel_workers: 2   # Number of GBIF partitions to process in parallel (currently sequential)
+    spatial_join_predicate: "within"  # Spatial predicate: "within" or "intersects"
 
-  # Enable checkpointing (save intermediate results)
+  # Checkpointing (applies to GBIF processing)
   checkpointing: true
-  checkpoint_interval: 10  # Save checkpoint every N chunks
+  checkpoint_interval: 10  # Save checkpoint every N partitions
 
 # Output Configuration
 outputs:

@@ -95,9 +95,9 @@ def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
         s3_key_pattern = f"{bucket}/{vector_dir}*.parquet"
         logger.info(f"Reading geoparquet files from: {s3_key_pattern}")
 
-        # Read all partitions - geopandas can handle a list of files or a directory pattern
-        # Explicitly use pyarrow engine to read GeoParquet
-        gdf = gpd.read_parquet(s3_path, filesystem=fs, engine='pyarrow')
+        # Read all partitions - geopandas will automatically read all parquet files in directory
+        # Note: When reading a directory, do not specify engine parameter (geopandas handles this)
+        gdf = gpd.read_parquet(s3_path, filesystem=fs)
 
         logger.info(f"Loaded {len(gdf):,} wetland features from partitioned dataset")
         logger.info(f"Wetland CRS: {gdf.crs}")
@@ -222,7 +222,7 @@ def spatial_join_with_wetlands(gbif_gdf: gpd.GeoDataFrame,
     Returns:
         DataFrame with wetland_class assigned
     """
-    predicate = config['processing']['spatial_join']['predicate']
+    predicate = config['processing']['gbif_processing']['spatial_join_predicate']
 
     logger.debug(f"Performing spatial join with {len(gbif_gdf)} GBIF points "
                 f"and {len(wetland_gdf)} wetland features")

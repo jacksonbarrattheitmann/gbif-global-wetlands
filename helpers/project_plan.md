@@ -14,10 +14,11 @@ All phases (1-4) have been implemented and tested:
 **Key Implementations**:
 - Folder-based tile organization for flexible testing/production runs
 - Spatial bounding box filtering for massive performance improvement
-- Dask distributed processing with configurable workers and memory
+- Parallel tile vectorization with multiprocessing
+- Sequential GBIF partition processing for memory efficiency
 - GBIF lowercase column schema compatibility
 - Checkpointing for fault tolerance
-- Complete documentation suite (README, QUICKSTART, PERFORMANCE_TUNING, aws_setup_guide)
+- Complete documentation suite (README, project_plan, fresh_instructions)
 
 ## Project Overview
 This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset. The goal is to identify which species observations occur in wetland habitats and summarize species' wetland vs. non-wetland habitat use patterns.
@@ -49,7 +50,6 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 ### Data Processing
 - **pandas**: Tabular data manipulation
 - **pyarrow** / **fastparquet**: Parquet file handling (for GBIF data)
-- **dask** or **dask-geopandas**: Distributed/parallel processing for large datasets
 - **numpy**: Numerical operations
 
 ### AWS Integration
@@ -155,11 +155,11 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 4. Dissolve/merge geometries by wetland_class (optional, for simplification)
 5. Save merged wetland vector to S3 (GeoParquet format recommended)
 
-**Optimization**: Process tiles in parallel using Dask or multiprocessing
+**Optimization**: Process tiles in parallel using multiprocessing with ProcessPoolExecutor
 
 ### Step 2: GBIF Data Filtering & Processing
 1. List all Parquet files in `s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/`
-2. Use Dask or chunked reading to filter GBIF data:
+2. Read GBIF native partitions sequentially to filter data:
    - `year >= 2000 AND year <= 2022`
    - `kingdom IN ['Plantae', 'Animalia']`
    - `basisOfRecord NOT IN ['LIVING_SPECIMEN', 'FOSSIL_SPECIMEN']`
@@ -350,15 +350,16 @@ Build workflow scripts:
 
 1. **Vectorize wetlands first**: More efficient than raster-point intersection for billions of points
 2. **Use Parquet/GeoParquet**: Efficient columnar storage for large tabular/spatial data
-3. **Spatial chunking**: Process GBIF data in geographic chunks to manage memory
-4. **Dask for parallelization**: Handle larger-than-memory datasets
-5. **AWS infrastructure**: Necessary for data scale, co-located with GBIF public dataset
+3. **Spatial bounding box filtering**: Pre-filter GBIF data by wetland extent for 10-100x speedup
+4. **Native partition processing**: Process GBIF's native partitions sequentially for memory efficiency
+5. **Parallel tile vectorization**: Use multiprocessing to vectorize wetland tiles in parallel
+6. **AWS infrastructure**: Necessary for data scale, co-located with GBIF public dataset
 
 ## Risk Mitigation
 
 - **Data volume**: Use incremental processing and checkpointing
-- **Memory issues**: Implement chunk-based processing with Dask
-- **Coordinate systems**: Ensure consistent CRS (likely WGS84/EPSG:4326) throughout
+- **Memory issues**: Process GBIF partitions sequentially, use spatial filtering
+- **Coordinate systems**: Ensure consistent CRS (WGS84/EPSG:4326) throughout
 - **Geometry validation**: Handle invalid geometries in wetland vectors
 - **Cost overruns**: Set up AWS budgets and alerts, use Spot Instances
 

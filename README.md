@@ -39,7 +39,8 @@ gbif-global-wetlands/
 
 **Recent optimizations**:
 - Spatial bounding box filtering (10-100x performance improvement)
-- Dask distributed processing with LocalCluster
+- Parallel tile vectorization with multiprocessing
+- Sequential GBIF partition processing for memory efficiency
 - GBIF lowercase column schema compatibility
 - Folder-based tile organization for flexible testing
 - Comprehensive error handling and checkpointing
@@ -55,10 +56,10 @@ gbif-global-wetlands/
 **Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/vectors/wetlands_merged.parquet`
 
 ### Step 2: GBIF Processing & Spatial Intersection
-- Reads GBIF parquet data using Dask distributed
+- Reads GBIF parquet data partition-by-partition
 - **Spatial optimization**: Filters GBIF data by wetland bounding box (10-100x speedup)
 - Applies filters (taxonomy, year, basis of record, etc.)
-- Performs spatial join with wetland vectors in batches
+- Performs spatial join with wetland vectors
 - Assigns wetland_class (180-187 = wetland types, 0 = non-wetland)
 - Saves intermediate results with checkpointing
 
@@ -186,7 +187,7 @@ aws iam add-role-to-instance-profile \
 - Intel: `r6i.2xlarge`, `r6i.4xlarge`
 - AMD: `r6a.2xlarge`, `r6a.4xlarge` (~15% cheaper than Intel)
 
-**Why Graviton?** ARM-based Graviton3 instances offer 20-40% cost savings with equal or better performance. All Python geospatial packages (GDAL, rasterio, geopandas, dask) fully support ARM64.
+**Why Graviton?** ARM-based Graviton3 instances offer 20-40% cost savings with equal or better performance. All Python geospatial packages (GDAL, rasterio, geopandas) fully support ARM64.
 
 **Via AWS Console**:
 1. Launch Instance → Choose Amazon Linux 2023 or Ubuntu 22.04
@@ -312,41 +313,45 @@ gbif:
 **Processing resources**:
 ```yaml
 processing:
-  parallel_workers: 8      # CPU cores for tile vectorization (Step 1)
-  dask_workers: 4          # Dask workers for GBIF processing (Step 2)
-  memory_limit: "12GB"     # Memory per Dask worker
-  spatial_join:
-    batch_size: 500000     # GBIF points per batch
+  vectorization:
+    parallel_workers: 14   # CPU cores for tile vectorization (Step 1)
+
+  gbif_processing:
+    parallel_workers: 1    # GBIF partitions to process in parallel (Step 2)
+    spatial_join_predicate: "within"  # Spatial join method
 ```
 
 ### Performance Tuning Guide
 
-The pipeline uses **two different parallelization strategies**:
+The pipeline uses **two processing stages**:
 
-**1. Tile Vectorization (Step 1)**: `parallel_workers`
-- CPU-bound process using multiprocessing
-- Set to number of CPU cores on your instance
+**1. Tile Vectorization (Step 1)**: Parallel processing using multiprocessing
+- CPU-bound process with minimal memory per worker
+- `parallel_workers`: Set to number of CPU cores on your instance
 - Each tile uses ~100-500 MB memory
+- Processing time: ~30 seconds to 2 minutes per tile
 
-**2. GBIF Processing (Step 2)**: `dask_workers` + `memory_limit`
-- Memory-intensive Dask distributed processing
-- Total memory ≈ `dask_workers × memory_limit`
-- Leave 25% RAM for OS/other processes
+**2. GBIF Processing (Step 2)**: Sequential partition processing
+- Memory-bound process - reads one GBIF partition at a time
+- `parallel_workers`: Currently set to 1 (sequential processing recommended)
+- Memory usage varies by partition size (~1-8 GB per partition)
+- Uses spatial bounding box pre-filtering for 10-100x speedup
 
 **Recommended configurations by instance size**:
 
-| Instance Type | RAM | vCPUs | parallel_workers | dask_workers | memory_limit | Total Dask RAM | Approx. Spot Cost/hr |
-|--------------|-----|-------|------------------|--------------|--------------|----------------|---------------------|
-| r7g.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    | $0.25-0.35          |
-| r7g.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    | $0.50-0.70          |
-| r7g.8xlarge  | 256GB| 32   | 32               | 16           | 12GB         | 192GB (~75%)   | $1.00-1.40          |
-| r6i.2xlarge  | 64GB | 8    | 8                | 4            | 12GB         | 48GB (~75%)    | $0.40-0.60          |
-| r6i.4xlarge  | 128GB| 16   | 16               | 8            | 12GB         | 96GB (~75%)    | $0.80-1.20          |
+| Instance Type | RAM | vCPUs | vectorization workers | Notes | Approx. Spot Cost/hr |
+|--------------|-----|-------|-----------------------|-------|---------------------|
+| r7g.2xlarge  | 64GB | 8    | 8                     | Good for testing | $0.25-0.35 |
+| r7g.4xlarge  | 128GB| 16   | 16                    | Recommended for production | $0.50-0.70 |
+| r7g.8xlarge  | 256GB| 32   | 32                    | Faster vectorization | $1.00-1.40 |
+| r6i.2xlarge  | 64GB | 8    | 8                     | Intel alternative (testing) | $0.40-0.60 |
+| r6i.4xlarge  | 128GB| 16   | 16                    | Intel alternative (production) | $0.80-1.20 |
 
-**Other performance parameters**:
-- `chunk_size`: GBIF records per chunk (500K-2M recommended)
-- `batch_size`: GBIF points per spatial join batch (500K-2M recommended)
-- `checkpoint_interval`: Save intermediate results every N chunks (10-20 recommended)
+**Performance tips**:
+- Step 1 benefits from more CPU cores (increase `vectorization.parallel_workers`)
+- Step 2 is sequential but memory-efficient (no tuning needed)
+- `checkpoint_interval`: Save intermediate results every N partitions (10-20 recommended)
+- Spatial bounding box filtering dramatically reduces processing time
 
 ---
 
@@ -513,31 +518,18 @@ aws s3 ls s3://csdr-gbif-global-wetlands/outputs/
 docker stats gbif-pipeline
 ```
 
-### Access Dask Dashboard
-
-The pipeline logs the Dask dashboard URL. To access from your local machine:
-
-```bash
-# On local machine (create SSH tunnel)
-ssh -i your-key.pem -L 8787:localhost:8787 ec2-user@<instance-ip>
-
-# Then open in browser:
-# http://localhost:8787/status
-```
-
 ### Common Issues
 
-**Out of Memory Errors**:
-- Reduce `dask_workers` in config
-- Reduce `memory_limit` per worker
-- Reduce `batch_size` and `chunk_size`
-- Or scale up to larger EC2 instance
+**Out of Memory Errors** (GBIF processing):
+- GBIF partitions are processed sequentially to manage memory
+- If still encountering issues, scale up to larger EC2 instance with more RAM
+- Check logs to identify which partition is causing the issue
 
 **Slow Processing**:
-- Increase `parallel_workers` (if more CPU cores available)
-- Increase `dask_workers` (if more RAM available)
-- Increase `batch_size` (if memory headroom)
-- Verify spatial bounding box filtering is working (check logs)
+- **Step 1 (Vectorization)**: Increase `vectorization.parallel_workers` (if more CPU cores available)
+- **Step 2 (GBIF)**: Processing is already optimized with spatial bounding box filtering
+- Verify spatial bounding box filtering is working (check logs for "No records in wetland region")
+- Consider using a larger instance type for faster CPU performance
 
 **GBIF Data Access Issues**:
 - Ensure path has trailing slash: `occurrence/2023-01-01/occurrence.parquet/`

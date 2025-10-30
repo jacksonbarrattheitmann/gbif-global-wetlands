@@ -242,14 +242,19 @@ def save_tile_partition(gdf: gpd.GeoDataFrame,
         # Remove empty geometries
         gdf = gdf[~gdf.geometry.is_empty]
 
+        # Check if filtering removed all geometries
+        if len(gdf) == 0:
+            logger.warning(f"{prefix} All geometries were empty after optimization - skipping save")
+            return None
+
     # Save to temporary file then upload to S3
     with tempfile.NamedTemporaryFile(suffix='.parquet', delete=False) as tmp:
         temp_path = tmp.name
 
     try:
         logger.info(f"{prefix} Writing to local geoparquet...")
-        # Explicitly use pyarrow engine for proper GeoParquet format
-        gdf.to_parquet(temp_path, engine='pyarrow')
+        # GeoPandas automatically writes in GeoParquet format with default settings
+        gdf.to_parquet(temp_path)
 
         # Upload to S3 in partitioned structure
         bucket = config['s3']['bucket']
@@ -299,7 +304,7 @@ def main(config_path: str = "config.yaml"):
 
     try:
         # Process tiles in parallel
-        n_workers = config['processing']['parallel_workers']
+        n_workers = config['processing']['vectorization']['parallel_workers']
         logger.info(f"Using {n_workers} parallel workers")
 
         total_tiles = len(tile_list)
