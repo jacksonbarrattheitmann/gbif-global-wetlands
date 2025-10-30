@@ -124,75 +124,72 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
 
 def vectorize_tile_wrapper(args):
     """Wrapper for multiprocessing"""
-    tile_name, config, temp_dir = args
+    tile_s3_key, config, temp_dir, tile_index, total_tiles = args
     try:
-        return vectorize_tile(tile_name, config, temp_dir)
+        tile_name = Path(tile_s3_key).name
+        logger.info(f"Processing tile [{tile_index}/{total_tiles}]: {tile_name}")
+        return vectorize_tile(tile_s3_key, config, temp_dir)
     except Exception as e:
-        logger.error(f"Failed to process {tile_name}: {str(e)}")
-        return gpd.GeoDataFrame()
+        logger.error(f"Failed to process tile [{tile_index}/{total_tiles}]: {str(e)}")
+        return None
 
 
-def merge_and_save_vectors(gdfs: List[gpd.GeoDataFrame],
-                           config: Dict[str, Any],
-                           output_name: str = "wetlands_merged.parquet") -> str:
+def save_tile_partition(gdf: gpd.GeoDataFrame,
+                        tile_s3_key: str,
+                        config: Dict[str, Any],
+                        tile_index: int,
+                        total_tiles: int) -> str:
     """
-    Merge all vectorized tiles and save to S3
+    Save a single vectorized tile as a partition in S3
 
     Args:
-        gdfs: List of GeoDataFrames to merge
+        gdf: GeoDataFrame containing vectorized wetlands from one tile
+        tile_s3_key: Original S3 key of the tile
         config: Configuration dictionary
-        output_name: Output file name
+        tile_index: Current tile number (for logging)
+        total_tiles: Total number of tiles (for logging)
 
     Returns:
-        S3 path to saved file
+        S3 path to saved partition
     """
-    logger.info(f"Merging {len(gdfs)} GeoDataFrames")
+    if gdf is None or len(gdf) == 0:
+        logger.warning(f"Tile [{tile_index}/{total_tiles}] has no wetland data, skipping save")
+        return None
 
-    # Filter out empty GeoDataFrames
-    gdfs = [gdf for gdf in gdfs if len(gdf) > 0]
+    tile_name = Path(tile_s3_key).name
+    # Remove .tif extension and use as partition name
+    partition_name = Path(tile_name).stem
 
-    if not gdfs:
-        raise ValueError("No wetland data to merge!")
-
-    # Concatenate all GeoDataFrames
-    merged_gdf = gpd.GeoDataFrame(
-        pd.concat(gdfs, ignore_index=True),
-        crs=gdfs[0].crs
-    )
-
-    logger.info(f"Merged GeoDataFrame: {len(merged_gdf)} total features")
-    logger.info(f"Wetland class distribution:\n{merged_gdf['wetland_class'].value_counts()}")
+    logger.info(f"Saving tile [{tile_index}/{total_tiles}] ({tile_name}): {len(gdf)} features")
 
     # Optimize geometries if configured
     if config['performance'].get('optimize_vector_geometries', True):
-        logger.info("Optimizing geometries...")
-
         # Remove invalid geometries
-        invalid_mask = ~merged_gdf.geometry.is_valid
+        invalid_mask = ~gdf.geometry.is_valid
         if invalid_mask.any():
-            logger.warning(f"Found {invalid_mask.sum()} invalid geometries, attempting to fix")
-            merged_gdf.loc[invalid_mask, 'geometry'] = merged_gdf.loc[invalid_mask, 'geometry'].buffer(0)
+            logger.warning(f"Tile [{tile_index}/{total_tiles}]: Found {invalid_mask.sum()} invalid geometries, fixing")
+            gdf.loc[invalid_mask, 'geometry'] = gdf.loc[invalid_mask, 'geometry'].buffer(0)
 
         # Remove empty geometries
-        merged_gdf = merged_gdf[~merged_gdf.geometry.is_empty]
+        gdf = gdf[~gdf.geometry.is_empty]
 
     # Save to temporary file then upload to S3
     with tempfile.NamedTemporaryFile(suffix='.parquet', delete=False) as tmp:
         temp_path = tmp.name
 
     try:
-        logger.info(f"Saving merged vectors to {temp_path}")
-        merged_gdf.to_parquet(temp_path)
+        gdf.to_parquet(temp_path)
 
-        # Upload to S3
+        # Upload to S3 in partitioned structure
         bucket = config['s3']['bucket']
-        s3_key = f"{config['s3']['wetland_vectors']}{output_name}"
+        # Save to wetlands_data/vectors/wetlands_partitioned/tile_name.parquet
+        s3_key = f"{config['s3']['wetland_vectors']}wetlands_partitioned/{partition_name}.parquet"
 
         s3_client = get_s3_client(config['s3']['region'])
         upload_to_s3(temp_path, bucket, s3_key, s3_client)
 
         s3_path = build_s3_path(bucket, s3_key)
-        logger.info(f"Saved merged vectors to {s3_path}")
+        logger.info(f"Saved tile [{tile_index}/{total_tiles}] to {s3_path}")
 
         return s3_path
 
@@ -233,26 +230,64 @@ def main(config_path: str = "config.yaml"):
         n_workers = config['processing']['parallel_workers']
         logger.info(f"Using {n_workers} parallel workers")
 
-        # Prepare arguments for parallel processing
-        args_list = [(tile, config, temp_dir) for tile in tile_list]
+        total_tiles = len(tile_list)
+        logger.info(f"Total tiles to process: {total_tiles}")
 
-        gdfs = []
+        # Prepare arguments for parallel processing with tile indices
+        args_list = [(tile, config, temp_dir, i+1, total_tiles)
+                     for i, tile in enumerate(tile_list)]
+
+        # Track statistics
+        tiles_processed = 0
+        tiles_with_data = 0
+        total_features = 0
+        saved_partitions = []
 
         with ProcessPoolExecutor(max_workers=n_workers) as executor:
-            futures = [executor.submit(vectorize_tile_wrapper, args) for args in args_list]
+            # Submit all tasks
+            future_to_tile = {
+                executor.submit(vectorize_tile_wrapper, args): args
+                for args in args_list
+            }
 
-            for future in as_completed(futures):
-                gdf = future.result()
-                if len(gdf) > 0:
-                    gdfs.append(gdf)
+            # Process results as they complete
+            for future in as_completed(future_to_tile):
+                tile_s3_key, _, _, tile_index, _ = future_to_tile[future]
+                tiles_processed += 1
 
-        logger.info(f"Completed vectorization of {len(gdfs)} tiles")
+                try:
+                    gdf = future.result()
 
-        # Merge and save vectors
-        output_path = merge_and_save_vectors(gdfs, config)
+                    # Save immediately if data exists
+                    if gdf is not None and len(gdf) > 0:
+                        tiles_with_data += 1
+                        total_features += len(gdf)
+
+                        # Save partition to S3 and clear from memory
+                        partition_path = save_tile_partition(
+                            gdf, tile_s3_key, config, tile_index, total_tiles
+                        )
+                        if partition_path:
+                            saved_partitions.append(partition_path)
+
+                        # Explicitly delete gdf to free memory
+                        del gdf
+
+                    logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed, "
+                              f"{tiles_with_data} with wetland data, "
+                              f"{total_features} total features saved")
+
+                except Exception as e:
+                    logger.error(f"Error processing tile {tile_index}: {str(e)}")
 
         logger.info("=" * 80)
-        logger.info(f"VECTORIZATION COMPLETE: {output_path}")
+        logger.info("VECTORIZATION COMPLETE")
+        logger.info("=" * 80)
+        logger.info(f"Tiles processed: {tiles_processed}")
+        logger.info(f"Tiles with wetland data: {tiles_with_data}")
+        logger.info(f"Total features saved: {total_features}")
+        logger.info(f"Partitions saved to: s3://{config['s3']['bucket']}/"
+                   f"{config['s3']['wetland_vectors']}wetlands_partitioned/")
         logger.info("=" * 80)
 
     finally:

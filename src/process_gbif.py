@@ -28,7 +28,7 @@ from utils import (
 
 def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
     """
-    Load vectorized wetland data from S3
+    Load vectorized wetland data from S3 partitioned parquet
 
     Args:
         config: Configuration dictionary
@@ -37,17 +37,24 @@ def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
         GeoDataFrame containing wetland vectors
     """
     bucket = config['s3']['bucket']
-    vector_path = f"{config['s3']['wetland_vectors']}wetlands_merged.parquet"
-    s3_path = build_s3_path(bucket, vector_path)
+    # Updated to read from partitioned directory
+    vector_dir = f"{config['s3']['wetland_vectors']}wetlands_partitioned/"
+    s3_path = build_s3_path(bucket, vector_dir)
 
-    logger.info(f"Loading wetland vectors from {s3_path}")
+    logger.info(f"Loading wetland vectors from partitioned directory: {s3_path}")
 
     # Use s3fs to read from S3
     fs = get_s3_filesystem(config['s3']['region'])
 
     try:
+        # List all parquet files in the directory
+        s3_key_pattern = f"{bucket}/{vector_dir}*.parquet"
+        logger.info(f"Reading parquet files from: {s3_key_pattern}")
+
+        # Read all partitions - geopandas can handle a list of files or a directory pattern
         gdf = gpd.read_parquet(s3_path, filesystem=fs)
-        logger.info(f"Loaded {len(gdf)} wetland features")
+
+        logger.info(f"Loaded {len(gdf)} wetland features from partitioned dataset")
         logger.info(f"Wetland CRS: {gdf.crs}")
 
         # Ensure CRS is WGS84
