@@ -247,8 +247,9 @@ def save_tile_partition(gdf: gpd.GeoDataFrame,
         temp_path = tmp.name
 
     try:
-        logger.info(f"{prefix} Writing to local parquet...")
-        gdf.to_parquet(temp_path)
+        logger.info(f"{prefix} Writing to local geoparquet...")
+        # Explicitly use pyarrow engine for proper GeoParquet format
+        gdf.to_parquet(temp_path, engine='pyarrow')
 
         # Upload to S3 in partitioned structure
         bucket = config['s3']['bucket']

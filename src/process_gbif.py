@@ -8,22 +8,66 @@ spatial intersection with wetland vectors to assign wetland classes.
 import argparse
 import pandas as pd
 import geopandas as gpd
-import dask
-import dask.dataframe as dd
-from dask.distributed import Client, LocalCluster
 from shapely.geometry import Point
 from pathlib import Path
-from typing import Dict, Any, Optional
-import tempfile
-import logging
+from typing import Dict, Any, List
 from loguru import logger
 import sys
-import pyarrow.parquet as pq
+import psutil
+import os
+import boto3
+from botocore import UNSIGNED
+from botocore.config import Config
 
 from utils import (
-    load_config, setup_logging, get_s3_client,
+    load_config, setup_logging, get_s3_client, list_s3_files,
     build_s3_path, get_s3_filesystem
 )
+
+
+def log_memory_usage(prefix: str = ""):
+    """Log current memory usage"""
+    process = psutil.Process(os.getpid())
+    mem_info = process.memory_info()
+    mem_mb = mem_info.rss / 1024 / 1024
+    mem_percent = process.memory_percent()
+
+    vm = psutil.virtual_memory()
+    system_used_gb = vm.used / 1024 / 1024 / 1024
+    system_total_gb = vm.total / 1024 / 1024 / 1024
+    system_percent = vm.percent
+
+    log_msg = f"Memory - Process: {mem_mb:.1f} MB ({mem_percent:.1f}%), "  \
+              f"System: {system_used_gb:.1f}/{system_total_gb:.1f} GB ({system_percent:.1f}%)"
+
+    if prefix:
+        log_msg = f"{prefix} {log_msg}"
+
+    logger.info(log_msg)
+
+
+def partition_output_exists(partition_num: int, total_partitions: int, config: Dict[str, Any]) -> bool:
+    """
+    Check if output partition already exists in S3
+
+    Args:
+        partition_num: Partition number
+        total_partitions: Total number of partitions
+        config: Configuration dictionary
+
+    Returns:
+        True if partition output exists, False otherwise
+    """
+    bucket = config['s3']['bucket']
+    s3_key = f"{config['s3']['intermediate']}partitions/partition_{partition_num:04d}.parquet"
+
+    s3_client = get_s3_client(config['s3']['region'])
+
+    try:
+        s3_client.head_object(Bucket=bucket, Key=s3_key)
+        return True
+    except:
+        return False
 
 
 def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
@@ -49,12 +93,13 @@ def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
     try:
         # List all parquet files in the directory
         s3_key_pattern = f"{bucket}/{vector_dir}*.parquet"
-        logger.info(f"Reading parquet files from: {s3_key_pattern}")
+        logger.info(f"Reading geoparquet files from: {s3_key_pattern}")
 
         # Read all partitions - geopandas can handle a list of files or a directory pattern
-        gdf = gpd.read_parquet(s3_path, filesystem=fs)
+        # Explicitly use pyarrow engine to read GeoParquet
+        gdf = gpd.read_parquet(s3_path, filesystem=fs, engine='pyarrow')
 
-        logger.info(f"Loaded {len(gdf)} wetland features from partitioned dataset")
+        logger.info(f"Loaded {len(gdf):,} wetland features from partitioned dataset")
         logger.info(f"Wetland CRS: {gdf.crs}")
 
         # Ensure CRS is WGS84
@@ -74,13 +119,16 @@ def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
         raise
 
 
-def filter_gbif_chunk(df: pd.DataFrame, config: Dict[str, Any]) -> pd.DataFrame:
+def filter_gbif_partition(df: pd.DataFrame, config: Dict[str, Any],
+                          wetland_bounds: tuple, prefix: str = "") -> pd.DataFrame:
     """
-    Apply filters to a chunk of GBIF data
+    Apply filters to a GBIF partition
 
     Args:
-        df: GBIF data chunk
+        df: GBIF data partition
         config: Configuration dictionary
+        wetland_bounds: Bounding box (min_lon, min_lat, max_lon, max_lat) with buffer
+        prefix: Logging prefix
 
     Returns:
         Filtered DataFrame
@@ -88,6 +136,19 @@ def filter_gbif_chunk(df: pd.DataFrame, config: Dict[str, Any]) -> pd.DataFrame:
     initial_count = len(df)
 
     filters = config['gbif']['filters']
+
+    # First: spatial filter (most selective, reduces data early)
+    min_lon, min_lat, max_lon, max_lat = wetland_bounds
+    df = df[
+        (df['decimallatitude'] >= min_lat) &
+        (df['decimallatitude'] <= max_lat) &
+        (df['decimallongitude'] >= min_lon) &
+        (df['decimallongitude'] <= max_lon)
+    ]
+
+    if len(df) == 0:
+        logger.info(f"{prefix} No records in wetland region - skipping")
+        return df
 
     # Filter by year
     if 'year' in df.columns:
@@ -122,8 +183,10 @@ def filter_gbif_chunk(df: pd.DataFrame, config: Dict[str, Any]) -> pd.DataFrame:
         df = df[df['species'].notna()]
 
     filtered_count = len(df)
-    logger.debug(f"Filtered {initial_count} -> {filtered_count} records "
-                f"({filtered_count/initial_count*100:.1f}%)")
+
+    if initial_count > 0:
+        pct = (filtered_count / initial_count * 100) if initial_count > 0 else 0
+        logger.info(f"{prefix} Filtered {initial_count:,} → {filtered_count:,} records ({pct:.1f}%)")
 
     return df
 
@@ -184,240 +247,214 @@ def spatial_join_with_wetlands(gbif_gdf: gpd.GeoDataFrame,
     return result
 
 
-def process_gbif_in_chunks(config: Dict[str, Any],
-                           wetland_gdf: gpd.GeoDataFrame) -> str:
+def get_gbif_partition_files(config: Dict[str, Any]) -> List[str]:
     """
-    Process GBIF data in chunks and perform spatial intersection
+    Get list of all GBIF partition files
+
+    Args:
+        config: Configuration dictionary
+
+    Returns:
+        List of S3 keys to GBIF partition files
+    """
+    gbif_bucket = config['gbif']['bucket']
+    gbif_path = config['gbif']['base_path']
+
+    # Ensure path ends with / for partitioned dataset
+    if not gbif_path.endswith('/'):
+        gbif_path = gbif_path + '/'
+
+    logger.info(f"Listing GBIF partition files from s3://{gbif_bucket}/{gbif_path}")
+
+    # GBIF partitions are files like: occurrence/2023-01-01/occurrence.parquet/000000, 000001, etc.
+    # No file extension, just 6-digit numbers
+    s3_client = boto3.client('s3', config=Config(signature_version=UNSIGNED))
+
+    paginator = s3_client.get_paginator('list_objects_v2')
+    pages = paginator.paginate(Bucket=gbif_bucket, Prefix=gbif_path)
+
+    partition_files = []
+    for page in pages:
+        if 'Contents' not in page:
+            continue
+        for obj in page['Contents']:
+            key = obj['Key']
+            # Skip directories and metadata files
+            if key.endswith('/') or '_metadata' in key or '_common_metadata' in key:
+                continue
+            # Only include actual data files (not empty, looks like a partition file)
+            if obj['Size'] > 0:
+                partition_files.append(key)
+
+    # Sort partition files to process in order
+    partition_files.sort()
+
+    logger.info(f"Found {len(partition_files)} GBIF partition files")
+    if partition_files:
+        logger.info(f"First partition: {partition_files[0]}")
+        logger.info(f"Last partition: {partition_files[-1]}")
+
+    return partition_files
+
+
+def process_gbif_partitions(config: Dict[str, Any],
+                            wetland_gdf: gpd.GeoDataFrame) -> str:
+    """
+    Process GBIF data by iterating through native partitions
 
     Args:
         config: Configuration dictionary
         wetland_gdf: GeoDataFrame of wetland vectors
 
     Returns:
-        Path to output file in S3
+        Path to intermediate output directory in S3
     """
-    # Configure Dask cluster
-    n_workers = config['processing'].get('dask_workers', 4)
-    memory_limit = config['processing'].get('memory_limit', '8GB')
+    logger.info("=" * 80)
+    logger.info("Processing GBIF partitions with wetland intersection")
+    logger.info("=" * 80)
 
-    logger.info(f"Setting up Dask with {n_workers} workers, {memory_limit} memory per worker")
+    # Get wetland bounding box for spatial filtering
+    logger.info("Calculating wetland bounding box...")
+    bounds = wetland_gdf.total_bounds  # [minx, miny, maxx, maxy]
+    min_lon, min_lat, max_lon, max_lat = bounds
 
-    # Create local cluster with specified resources
-    cluster = LocalCluster(
-        n_workers=n_workers,
-        threads_per_worker=2,
-        memory_limit=memory_limit,
-        silence_logs=logging.WARNING
-    )
-    client = Client(cluster)
+    # Add buffer to account for coordinate uncertainty
+    buffer = 0.5
+    wetland_bounds = (min_lon - buffer, min_lat - buffer, max_lon + buffer, max_lat + buffer)
+    logger.info(f"Wetland bounding box: ({wetland_bounds[1]:.2f}, {wetland_bounds[0]:.2f}) to "
+               f"({wetland_bounds[3]:.2f}, {wetland_bounds[2]:.2f})")
 
-    logger.info(f"Dask dashboard available at: {client.dashboard_link}")
+    # Get list of all GBIF partition files
+    partition_files = get_gbif_partition_files(config)
+    total_partitions = len(partition_files)
 
-    try:
-        # GBIF data location
-        gbif_bucket = config['gbif']['bucket']
-        gbif_path = config['gbif']['base_path']
+    # Get columns to read
+    columns = config['gbif']['columns']
 
-        # Ensure path ends with / for partitioned dataset
-        if not gbif_path.endswith('/'):
-            gbif_path = gbif_path + '/'
+    # Output configuration
+    output_bucket = config['s3']['bucket']
+    output_dir = f"{config['s3']['intermediate']}partitions/"
 
-        s3_path = f"s3://{gbif_bucket}/{gbif_path}"
+    # Statistics
+    partitions_processed = 0
+    partitions_skipped = 0
+    partitions_no_data = 0
+    total_records = 0
+    total_wetland_records = 0
 
-        logger.info(f"Processing GBIF data from {s3_path}")
+    gbif_bucket = config['gbif']['bucket']
 
-        # Get columns to read
-        columns = config['gbif']['columns']
+    logger.info(f"Processing {total_partitions} GBIF partitions...")
+    logger.info("")
 
-        # Setup S3 filesystem
-        fs = get_s3_filesystem(config['s3']['region'])
+    # Process each partition
+    for partition_idx, partition_file in enumerate(partition_files, 1):
+        prefix = f"[Partition {partition_idx}/{total_partitions}]"
+        partition_num = partition_idx
 
-        # Output configuration
-        output_bucket = config['s3']['bucket']
-        output_key = f"{config['s3']['intermediate']}processed_observations.parquet"
-        output_s3_path = build_s3_path(output_bucket, output_key)
+        # Check if already processed
+        if partition_output_exists(partition_num, total_partitions, config):
+            partitions_skipped += 1
+            partitions_processed += 1
+            logger.info(f"{prefix} SKIPPED - output already exists")
+            log_memory_usage(prefix)
+            continue
 
-        # Use Dask to read parquet in chunks
-        logger.info("Reading GBIF parquet dataset with Dask...")
-
-        # Read GBIF data with Dask
-        # Note: The GBIF public bucket allows anonymous access
-        # GBIF uses partitioned parquet without .parquet extension on individual files
-        ddf = dd.read_parquet(
-            s3_path,
-            columns=columns,
-            engine='pyarrow',
-            storage_options={'anon': True},
-            # Allow files without .parquet extension
-            parquet_file_extension=None
-        )
-
-        logger.info(f"GBIF dataset partitions: {ddf.npartitions}")
-
-        # SPATIAL OPTIMIZATION: Get bounding box of wetlands and filter GBIF data
-        logger.info("Calculating wetland bounding box for spatial filtering...")
-        bounds = wetland_gdf.total_bounds  # [minx, miny, maxx, maxy]
-        min_lon, min_lat, max_lon, max_lat = bounds
-
-        # Add buffer (e.g., 0.5 degrees) to account for coordinate uncertainty
-        buffer = 0.5
-        min_lon -= buffer
-        min_lat -= buffer
-        max_lon += buffer
-        max_lat += buffer
-
-        logger.info(f"Wetland bounding box: ({min_lat:.2f}, {min_lon:.2f}) to ({max_lat:.2f}, {max_lon:.2f})")
-
-        # Apply spatial filter to GBIF data BEFORE processing
-        # This uses Dask's lazy evaluation to only read relevant partitions
-        logger.info("Applying spatial filter to GBIF data...")
-        ddf = ddf[
-            (ddf['decimallatitude'] >= min_lat) &
-            (ddf['decimallatitude'] <= max_lat) &
-            (ddf['decimallongitude'] >= min_lon) &
-            (ddf['decimallongitude'] <= max_lon)
-        ]
-
-        # Re-optimize partitions after filtering
-        ddf = ddf.repartition(partition_size="100MB")
-        logger.info(f"After spatial filtering: {ddf.npartitions} partitions")
-
-        # Estimate filtered size
         try:
-            approx_records = len(ddf)
-            logger.info(f"Estimated records in wetland region: {approx_records:,}")
-        except:
-            logger.info("Unable to estimate filtered size (will process all partitions)")
+            # Read partition from S3
+            logger.info(f"{prefix} Reading from S3: {partition_file}")
+            s3_path = f"s3://{gbif_bucket}/{partition_file}"
 
-        # Process in chunks
-        chunk_size = config['gbif']['chunk_size']
-        checkpointing = config['processing'].get('checkpointing', True)
-        checkpoint_interval = config['processing'].get('checkpoint_interval', 10)
+            df = pd.read_parquet(
+                s3_path,
+                columns=columns,
+                engine='pyarrow',
+                storage_options={'anon': True}
+            )
 
-        processed_chunks = []
-        chunk_num = 0
-        total_records_processed = 0
-        total_wetland_records = 0
+            logger.info(f"{prefix} Loaded {len(df):,} records")
 
-        # Process each partition
-        for partition_num in range(ddf.npartitions):
-            logger.info(f"Processing partition {partition_num + 1}/{ddf.npartitions}")
+            # Filter data
+            df_filtered = filter_gbif_partition(df, config, wetland_bounds, prefix)
 
-            # Get partition as pandas DataFrame
-            df_partition = ddf.get_partition(partition_num).compute()
+            # Clear original df from memory
+            del df
 
-            logger.info(f"Partition size: {len(df_partition)} records")
-
-            # Filter GBIF data
-            df_filtered = filter_gbif_chunk(df_partition, config)
-
+            # Check if we have any data after filtering
             if len(df_filtered) == 0:
-                logger.warning(f"Partition {partition_num} has no records after filtering")
+                partitions_no_data += 1
+                partitions_processed += 1
+                logger.info(f"{prefix} No data after filtering")
+                log_memory_usage(prefix)
                 continue
 
-            logger.info(f"After filtering: {len(df_filtered)} records")
+            # Convert to GeoDataFrame
+            logger.info(f"{prefix} Creating geometries...")
+            gdf = create_geodataframe_from_gbif(df_filtered)
 
-            # Process in smaller batches for spatial join
-            batch_size = config['processing']['spatial_join']['batch_size']
-            n_batches = (len(df_filtered) + batch_size - 1) // batch_size
+            # Clear df_filtered from memory
+            del df_filtered
 
-            for batch_idx in range(n_batches):
-                start_idx = batch_idx * batch_size
-                end_idx = min((batch_idx + 1) * batch_size, len(df_filtered))
+            # Spatial join with wetlands
+            logger.info(f"{prefix} Performing spatial join with wetlands...")
+            df_result = spatial_join_with_wetlands(gdf, wetland_gdf, config)
 
-                df_batch = df_filtered.iloc[start_idx:end_idx].copy()
+            # Clear gdf from memory
+            del gdf
 
-                logger.info(f"Processing batch {batch_idx + 1}/{n_batches} "
-                          f"({len(df_batch)} records)")
+            # Update statistics
+            partition_wetland_count = (df_result['wetland_class'] > 0).sum()
+            total_records += len(df_result)
+            total_wetland_records += partition_wetland_count
 
-                # Convert to GeoDataFrame
-                gdf_batch = create_geodataframe_from_gbif(df_batch)
+            logger.info(f"{prefix} Processed {len(df_result):,} records, "
+                       f"{partition_wetland_count:,} in wetlands")
 
-                # Spatial join with wetlands
-                df_result = spatial_join_with_wetlands(gdf_batch, wetland_gdf, config)
+            # Save partition output
+            output_key = f"{output_dir}partition_{partition_num:04d}.parquet"
+            output_s3_path = build_s3_path(output_bucket, output_key)
 
-                processed_chunks.append(df_result)
+            logger.info(f"{prefix} Saving to S3...")
+            df_result.to_parquet(
+                output_s3_path,
+                engine='pyarrow',
+                compression=config['outputs'].get('compression', 'snappy'),
+                storage_options={'anon': False}
+            )
 
-                total_records_processed += len(df_result)
-                total_wetland_records += (df_result['wetland_class'] > 0).sum()
+            # Clear result from memory
+            del df_result
 
-                chunk_num += 1
+            partitions_processed += 1
 
-                # Checkpoint: save intermediate results
-                if checkpointing and chunk_num % checkpoint_interval == 0:
-                    logger.info(f"Checkpoint: Saving intermediate results ({chunk_num} chunks)")
+            logger.info(f"{prefix} Complete! Saved to {output_s3_path}")
+            logger.info(f"Progress: {partitions_processed}/{total_partitions} partitions "
+                       f"({partitions_skipped} skipped, {partitions_no_data} no data, "
+                       f"{total_records:,} total records, {total_wetland_records:,} in wetlands)")
+            log_memory_usage(prefix)
 
-                    temp_df = pd.concat(processed_chunks, ignore_index=True)
+        except Exception as e:
+            logger.error(f"{prefix} ERROR: {str(e)}")
+            import traceback
+            logger.error(traceback.format_exc())
+            # Continue with next partition rather than failing entirely
+            continue
 
-                    # Save to temporary location
-                    checkpoint_key = f"{config['s3']['intermediate']}checkpoint_{chunk_num}.parquet"
-                    checkpoint_path = build_s3_path(output_bucket, checkpoint_key)
+    # Final summary
+    logger.info("=" * 80)
+    logger.info("GBIF PARTITION PROCESSING COMPLETE")
+    logger.info("=" * 80)
+    logger.info(f"Total partitions: {total_partitions}")
+    logger.info(f"  - Processed: {partitions_processed - partitions_skipped - partitions_no_data}")
+    logger.info(f"  - Skipped (already existed): {partitions_skipped}")
+    logger.info(f"  - No data after filtering: {partitions_no_data}")
+    logger.info(f"Total records processed: {total_records:,}")
+    logger.info(f"Records in wetlands: {total_wetland_records:,}")
+    logger.info(f"Records in non-wetlands: {(total_records - total_wetland_records):,}")
+    logger.info(f"Output directory: s3://{output_bucket}/{output_dir}")
+    logger.info("=" * 80)
 
-                    temp_df.to_parquet(
-                        checkpoint_path,
-                        engine='pyarrow',
-                        compression=config['outputs'].get('compression', 'snappy'),
-                        storage_options={'anon': False}
-                    )
-
-                    logger.info(f"Checkpoint saved: {checkpoint_path}")
-
-                    # Clear processed chunks to free memory
-                    processed_chunks = []
-
-            logger.info(f"Completed partition {partition_num + 1}: "
-                      f"{total_records_processed} total records processed, "
-                      f"{total_wetland_records} in wetlands")
-
-        # Combine all processed chunks
-        logger.info("Combining all processed chunks...")
-
-        if processed_chunks:
-            final_df = pd.concat(processed_chunks, ignore_index=True)
-        else:
-            # Load from checkpoints if chunks were cleared
-            logger.info("Loading from checkpoints...")
-            checkpoint_files = []
-
-            for i in range(checkpoint_interval, chunk_num + 1, checkpoint_interval):
-                checkpoint_key = f"{config['s3']['intermediate']}checkpoint_{i}.parquet"
-                checkpoint_path = build_s3_path(output_bucket, checkpoint_key)
-                checkpoint_files.append(checkpoint_path)
-
-            if checkpoint_files:
-                dfs = [pd.read_parquet(f, storage_options={'anon': False})
-                       for f in checkpoint_files]
-                final_df = pd.concat(dfs, ignore_index=True)
-            else:
-                raise ValueError("No processed data available")
-
-        logger.info(f"Final dataset: {len(final_df)} records")
-        logger.info(f"Wetland observations: {(final_df['wetland_class'] > 0).sum()}")
-        logger.info(f"Non-wetland observations: {(final_df['wetland_class'] == 0).sum()}")
-
-        # Save final output
-        logger.info(f"Saving final results to {output_s3_path}")
-
-        final_df.to_parquet(
-            output_s3_path,
-            engine='pyarrow',
-            compression=config['outputs'].get('compression', 'snappy'),
-            storage_options={'anon': False}
-        )
-
-        logger.info(f"GBIF processing complete: {output_s3_path}")
-
-        return output_s3_path
-
-    except Exception as e:
-        logger.error(f"Error processing GBIF data: {str(e)}")
-        raise
-
-    finally:
-        # Close Dask client and cluster
-        logger.info("Closing Dask client and cluster...")
-        client.close()
-        cluster.close()
+    return build_s3_path(output_bucket, output_dir)
 
 
 def main(config_path: str = "config.yaml"):
@@ -439,7 +476,7 @@ def main(config_path: str = "config.yaml"):
     wetland_gdf = load_wetland_vectors(config)
 
     # Process GBIF data
-    output_path = process_gbif_in_chunks(config, wetland_gdf)
+    output_path = process_gbif_partitions(config, wetland_gdf)
 
     logger.info("=" * 80)
     logger.info(f"GBIF PROCESSING COMPLETE: {output_path}")
