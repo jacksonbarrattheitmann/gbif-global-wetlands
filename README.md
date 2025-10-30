@@ -448,11 +448,11 @@ docker run -v $(pwd)/config.yaml:/app/config.yaml \
 ```bash
 # Skip wetlands COG build (if already available)
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization
+  gbif-wetlands python3 src/run_pipeline.py --skip-wetland-processing
 
 # Run only global aggregation
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
+  gbif-wetlands python3 src/run_pipeline.py --skip-wetland-processing --skip-gbif-processing
 ```
 
 ---
@@ -562,10 +562,10 @@ To resume:
 2. Use skip flags for completed steps:
    ```bash
    # If wetlands COG already built
-   docker run ... python3 src/run_pipeline.py --skip-vectorization
+   docker run ... python3 src/run_pipeline.py --skip-wetland-processing
 
    # If both COG build and GBIF partition sampling done
-   docker run ... python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
+   docker run ... python3 src/run_pipeline.py --skip-wetland-processing --skip-gbif-processing
    ```
 
 ---

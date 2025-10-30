@@ -20,7 +20,7 @@ import generate_outputs
 
 
 def run_pipeline(config_path: str = "config.yaml",
-                 skip_vectorization: bool = False,
+                 skip_wetland_processing: bool = False,
                  skip_gbif_processing: bool = False,
                  skip_output_generation: bool = False):
     """
@@ -28,7 +28,7 @@ def run_pipeline(config_path: str = "config.yaml",
 
     Args:
         config_path: Path to configuration file
-        skip_vectorization: Skip wetland vectorization step
+        skip_wetland_processing: Skip wetlands COG preparation step
         skip_gbif_processing: Skip GBIF processing step
         skip_output_generation: Skip output generation step
     """
@@ -74,7 +74,7 @@ def run_pipeline(config_path: str = "config.yaml",
         )
 
         # Step 1: Prepare wetlands COG
-        if not skip_vectorization:
+        if not skip_wetland_processing:
             logger.info("\n" + "=" * 80)
             logger.info("STEP 1: WETLAND COG PREPARATION")
             logger.info("=" * 80)
@@ -167,10 +167,10 @@ Examples:
   python run_pipeline.py --config config.yaml
 
   # Run with specific steps skipped
-  python run_pipeline.py --skip-vectorization
+  python run_pipeline.py --skip-wetland-processing
 
   # Run only output generation (assumes prior steps completed)
-  python run_pipeline.py --skip-vectorization --skip-gbif-processing
+  python run_pipeline.py --skip-wetland-processing --skip-gbif-processing
 
   # Run individual steps
   python prepare_wetlands_cog.py --config config.yaml
@@ -187,7 +187,7 @@ Examples:
     )
 
     parser.add_argument(
-        "--skip-vectorization",
+        "--skip-wetland-processing",
         action="store_true",
         help="Skip wetland COG preparation step (use existing raster)"
     )
@@ -209,7 +209,7 @@ Examples:
     # Run pipeline
     exit_code = run_pipeline(
         config_path=args.config,
-        skip_vectorization=args.skip_vectorization,
+        skip_wetland_processing=args.skip_wetland_processing,
         skip_gbif_processing=args.skip_gbif_processing,
         skip_output_generation=args.skip_output_generation
     )
