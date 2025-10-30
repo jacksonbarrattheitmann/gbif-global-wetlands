@@ -338,7 +338,7 @@ def main(config_path: str = "config.yaml"):
                     result = future.result()
 
                     # Handle skipped tiles (partition already exists)
-                    if result == "SKIPPED":
+                    if isinstance(result, str) and result == "SKIPPED":
                         tiles_skipped += 1
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
