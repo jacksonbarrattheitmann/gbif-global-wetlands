@@ -11,8 +11,8 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 - **Wetlands**: Zhang et al. (2023) global wetlands dataset (961 GeoTIFF tiles, 30m resolution)
 
 **Outputs**:
-1. **Wetland Observations Table**: All GBIF observations that fall within wetlands (wetland_class 180-187)
-2. **Species Summary Table**: Per-species counts of observations in wetland vs. non-wetland habitats
+1. **Partition Species Summaries**: Per-partition (≈2,000 files) counts of observations per species per wetland raster class
+2. **Global Species Summary**: Aggregated per-species counts for classes 0 and 180-187, plus wetland totals/fractions (CSV)
 
 ## Repository Structure
 
@@ -23,10 +23,10 @@ gbif-global-wetlands/
 ├── requirements.txt              # Python dependencies
 ├── Dockerfile                    # Docker container definition
 ├── src/                         # Python source code
-│   ├── utils.py                 # Shared utility functions
-│   ├── vectorize_wetlands.py    # Wetland tile vectorization
-│   ├── process_gbif.py          # GBIF filtering and spatial join
-│   ├── generate_outputs.py      # Output table generation
+│   ├── utils.py                 # Shared utility helpers
+│   ├── prepare_wetlands_cog.py  # Wetland tile download + COG creation
+│   ├── process_gbif.py          # GBIF filtering, raster sampling, partition summaries
+│   ├── generate_outputs.py      # Global aggregation of partition summaries
 │   └── run_pipeline.py          # Main orchestration script
 └── helpers/                     # Project documentation
     ├── fresh_instructions.md    # Session context for AI assistants
@@ -38,41 +38,37 @@ gbif-global-wetlands/
 ✅ **OPERATIONAL** - All components tested and working
 
 **Recent optimizations**:
-- Spatial bounding box filtering (10-100x performance improvement)
-- Parallel tile vectorization with multiprocessing
-- Sequential GBIF partition processing for memory efficiency
-- GBIF lowercase column schema compatibility
-- Folder-based tile organization for flexible testing
-- Comprehensive error handling and checkpointing
+- GDAL-based tile mosaicking into a single Cloud Optimized GeoTIFF
+- Chunked raster sampling of GBIF partitions with configurable batch sizes
+- Dual persistence of per-partition summaries (local cache + S3) for resumability
+- Batched aggregation to keep global summary generation memory-safe
+- Enhanced memory logging and config-driven tuning knobs throughout
 
 ## Pipeline Workflow
 
-### Step 1: Wetland Vectorization
-- Reads wetland GeoTIFF tiles from S3
-- Vectorizes raster data (keeps only wetland classes 180-187)
-- Merges into single global vector layer
-- Saves to S3 as GeoParquet
+### Step 1: Wetland COG Preparation
+- Lists wetland tiles under `wetlands_data/` in the project bucket
+- Downloads tiles to local cache (configurable concurrency, skip-existing support)
+- Uses `gdalbuildvrt` + `gdal_translate -of COG` to build a single Cloud Optimized GeoTIFF
+- Uploads the COG to `s3://csdr-gbif-global-wetlands/wetlands_data/cog/`
 
-**Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/vectors/wetlands_merged.parquet`
+**Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/cog/wetlands_global_cog.tif`
 
-### Step 2: GBIF Processing & Spatial Intersection
-- Reads GBIF parquet data partition-by-partition
-- **Spatial optimization**: Filters GBIF data by wetland bounding box (10-100x speedup)
-- Applies filters (taxonomy, year, basis of record, etc.)
-- Performs spatial join with wetland vectors
-- Assigns wetland_class (180-187 = wetland types, 0 = non-wetland)
-- Saves intermediate results with checkpointing
+### Step 2: GBIF Partition Sampling
+- Streams GBIF parquet partitions from the public bucket
+- Applies filters (taxonomy, year, basis of record, taxon rank, coordinate validity)
+- Samples the wetlands COG at each point (chunked batches) assigning classes 0, 180-187
+- Aggregates counts per species and wetland class for that partition
+- Saves each summary locally and to `intermediate/gbif_summaries/`
 
-**Output**: `s3://csdr-gbif-global-wetlands/intermediate/processed_observations.parquet`
+**Output Directory**: `s3://csdr-gbif-global-wetlands/intermediate/gbif_summaries/gbif_partition_summary_*.parquet`
 
-### Step 3: Output Generation
-- Reads processed observations
-- Generates wetland observations table (wetland_class > 0)
-- Generates species summary table with habitat use statistics
+### Step 3: Global Aggregation
+- Reads partition summaries in configurable batches
+- Sums per-species counts across all partitions and computes wetland totals/fractions
+- Exports the final global species summary (CSV by default) to the outputs bucket
 
-**Outputs**:
-- `s3://csdr-gbif-global-wetlands/outputs/wetland_observations.parquet`
-- `s3://csdr-gbif-global-wetlands/outputs/species_summary_by_habitat.parquet`
+**Output**: `s3://csdr-gbif-global-wetlands/outputs/species_wetland_counts.csv`
 
 ---
 
@@ -90,8 +86,9 @@ aws s3 mb s3://csdr-gbif-global-wetlands --region ap-southeast-2
 
 ```bash
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/
-aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/vectors/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key wetlands_data/cog/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key intermediate/
+aws s3api put-object --bucket csdr-gbif-global-wetlands --key intermediate/gbif_summaries/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key outputs/
 aws s3api put-object --bucket csdr-gbif-global-wetlands --key logs/
 ```
@@ -99,13 +96,13 @@ aws s3api put-object --bucket csdr-gbif-global-wetlands --key logs/
 **Final folder structure:**
 ```
 s3://csdr-gbif-global-wetlands/
-├── wetlands_data/              # Raw GeoTIFF files organized in subfolders
-│   ├── [folder1]/              # e.g., GWL_FCS30_2020_E95_E120 (for testing)
-│   ├── [folder2]/              # Additional folders for production
-│   └── vectors/                # Vectorized wetland outputs (generated by pipeline)
-├── intermediate/               # Intermediate processing results
-├── outputs/                    # Final CSV/Parquet outputs
-└── logs/                       # Processing logs
+├── wetlands_data/                  # Raw GeoTIFF tiles + COG
+│   ├── [folder]/                   # e.g., GWL_FCS30_2020_E95_E120
+│   └── cog/                        # Global wetlands COG output
+├── intermediate/
+│   └── gbif_summaries/             # Per-partition species summaries
+├── outputs/                        # Final CSV/Parquet outputs
+└── logs/                           # Processing logs
 ```
 
 ### 3. Create IAM Policy and Role
@@ -310,48 +307,58 @@ gbif:
     taxon_rank: "SPECIES"
 ```
 
-**Processing resources**:
+**Processing controls**:
 ```yaml
 processing:
-  vectorization:
-    parallel_workers: 14   # CPU cores for tile vectorization (Step 1)
+  wetlands_cog:
+    rebuild: false         # Set true to force COG rebuild
 
   gbif_processing:
-    parallel_workers: 1    # GBIF partitions to process in parallel (Step 2)
-    spatial_join_predicate: "within"  # Spatial join method
+    skip_existing: true    # Skip partitions already summarised
+    max_partitions: null   # Optional cap for test runs
+
+  aggregation:
+    chunk_size: 250        # Number of partition summaries to load per batch
+
+gbif:
+  sampling:
+    chunk_size: 50000      # Raster samples per batch
+    fallback_class: 0
 ```
 
 ### Performance Tuning Guide
 
-The pipeline uses **two processing stages**:
+The pipeline uses **three processing stages**:
 
-**1. Tile Vectorization (Step 1)**: Parallel processing using multiprocessing
-- CPU-bound process with minimal memory per worker
-- `parallel_workers`: Set to number of CPU cores on your instance
-- Each tile uses ~100-500 MB memory
-- Processing time: ~30 seconds to 2 minutes per tile
+**1. Wetland COG Preparation**
+- CPU + disk bound (GDAL handles streaming)
+- Peak memory ~12 GB during translation
+- Benefit from higher network throughput for downloads; rerun only when tiles change
 
-**2. GBIF Processing (Step 2)**: Sequential partition processing
-- Memory-bound process - reads one GBIF partition at a time
-- `parallel_workers`: Currently set to 1 (sequential processing recommended)
-- Memory usage varies by partition size (~1-8 GB per partition)
-- Uses spatial bounding box pre-filtering for 10-100x speedup
+**2. GBIF Partition Sampling**
+- Memory bound (~6-8 GB using default 50k sampling chunks)
+- Increase/decrease `gbif.sampling.chunk_size` to trade RAM vs throughput
+- Optional concurrency achievable by running multiple instances (partition ranges) if needed
 
-**Recommended configurations by instance size**:
+**3. Global Aggregation**
+- Memory bound (~8 GB per 250-partition batch)
+- Adjust `processing.aggregation.chunk_size` if hardware is smaller
 
-| Instance Type | RAM | vCPUs | vectorization workers | Notes | Approx. Spot Cost/hr |
-|--------------|-----|-------|-----------------------|-------|---------------------|
-| r7g.2xlarge  | 64GB | 8    | 8                     | Good for testing | $0.25-0.35 |
-| r7g.4xlarge  | 128GB| 16   | 16                    | Recommended for production | $0.50-0.70 |
-| r7g.8xlarge  | 256GB| 32   | 32                    | Faster vectorization | $1.00-1.40 |
-| r6i.2xlarge  | 64GB | 8    | 8                     | Intel alternative (testing) | $0.40-0.60 |
-| r6i.4xlarge  | 128GB| 16   | 16                    | Intel alternative (production) | $0.80-1.20 |
+**Recommended instance sizes**:
+
+| Instance Type | RAM | vCPUs | Notes | Approx. Spot Cost/hr |
+|---------------|-----|-------|-------|----------------------|
+| r7g.2xlarge    | 64 GB | 8  | Excellent for subset testing and development | $0.25-0.35 |
+| r7g.4xlarge    | 128 GB| 16 | Recommended production baseline | $0.50-0.70 |
+| r7g.8xlarge    | 256 GB| 32 | Faster GBIF sampling + aggregation | $1.00-1.40 |
+| r6i.2xlarge    | 64 GB | 8  | Intel alternative (testing) | $0.40-0.60 |
+| r6i.4xlarge    | 128 GB| 16 | Intel alternative (production) | $0.80-1.20 |
 
 **Performance tips**:
-- Step 1 benefits from more CPU cores (increase `vectorization.parallel_workers`)
-- Step 2 is sequential but memory-efficient (no tuning needed)
-- `checkpoint_interval`: Save intermediate results every N partitions (10-20 recommended)
-- Spatial bounding box filtering dramatically reduces processing time
+- Stage 1 benefits from fast disk/network I/O; rebuild only when needed
+- Stage 2 speed primarily tied to sampling chunk size and CPU; monitor memory via logs
+- Stage 3 chunk size should reflect available RAM (250 summaries ≈ 6-8 GB)
+- Clean up local cache directories between runs if disk space becomes constrained
 
 ---
 
@@ -424,26 +431,26 @@ docker ps
 
 **Run individual steps**:
 ```bash
-# Step 1: Vectorize wetlands
+# Step 1: Prepare wetlands COG
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
-  gbif-wetlands python3 src/vectorize_wetlands.py --config config.yaml
+  gbif-wetlands python3 src/prepare_wetlands_cog.py --config config.yaml
 
-# Step 2: Process GBIF data
+# Step 2: Process GBIF partitions
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
   gbif-wetlands python3 src/process_gbif.py --config config.yaml
 
-# Step 3: Generate outputs
+# Step 3: Generate final summary
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
   gbif-wetlands python3 src/generate_outputs.py --config config.yaml
 ```
 
 **Skip completed steps**:
 ```bash
-# Skip vectorization (if already done)
+# Skip wetlands COG build (if already available)
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
   gbif-wetlands python3 src/run_pipeline.py --skip-vectorization
 
-# Run only output generation
+# Run only global aggregation
 docker run -v $(pwd)/config.yaml:/app/config.yaml \
   gbif-wetlands python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
 ```
@@ -467,14 +474,14 @@ docker run -v $(pwd)/config.yaml:/app/config.yaml \
    ```
 3. Run pipeline
 4. Validate outputs:
-   - Most GBIF records will have `wetland_class = 0` (expected - outside test region)
-   - Records in test region should have proper wetland assignments
-   - Check schemas match expected format
+   - Partition summaries should be created locally and on S3 (`intermediate/gbif_summaries/`)
+   - `class_0` column should dominate counts; wetland classes (180-187) present where tiles overlap
+   - Final CSV should contain taxonomy columns plus `class_*` counts, `wetland_observations`, `wetland_fraction`
 
 **Expected timeline** (one folder, ~10-50 tiles):
-- Step 1: 5-30 minutes
-- Step 2: 2-8 hours
-- Step 3: 5-15 minutes
+- Step 1 (COG build): 10-40 minutes
+- Step 2 (Partition sampling): 1-4 hours
+- Step 3 (Aggregation): <10 minutes
 
 ### Production Run
 
@@ -493,12 +500,12 @@ docker run -v $(pwd)/config.yaml:/app/config.yaml \
 4. (Optional) Scale up EC2 instance to r7g.4xlarge or larger
 5. Rebuild Docker image: `docker build -t gbif-wetlands .`
 6. Run pipeline in background
-7. Monitor progress via logs and S3
+7. Monitor progress via logs and S3 (COG, partition summaries, final CSV)
 
 **Expected timeline** (all 961 tiles):
-- **r7g.2xlarge / r6i.2xlarge**: ~15-28 hours total
-- **r7g.4xlarge / r6i.4xlarge**: ~10-18 hours total
-- **r7g.8xlarge / r6i.8xlarge**: ~5-12 hours total
+- **r7g.2xlarge / r6i.2xlarge**: ~18-32 hours total
+- **r7g.4xlarge / r6i.4xlarge**: ~12-20 hours total
+- **r7g.8xlarge / r6i.8xlarge**: ~7-14 hours total
 
 ---
 
@@ -511,7 +518,8 @@ docker run -v $(pwd)/config.yaml:/app/config.yaml \
 docker logs -f gbif-pipeline
 
 # Check S3 outputs
-aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/
+aws s3 ls s3://csdr-gbif-global-wetlands/wetlands_data/cog/
+aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/gbif_summaries/
 aws s3 ls s3://csdr-gbif-global-wetlands/outputs/
 
 # Check Docker stats
@@ -520,16 +528,15 @@ docker stats gbif-pipeline
 
 ### Common Issues
 
-**Out of Memory Errors** (GBIF processing):
-- GBIF partitions are processed sequentially to manage memory
-- If still encountering issues, scale up to larger EC2 instance with more RAM
-- Check logs to identify which partition is causing the issue
+**Out of Memory Errors**:
+- Reduce `gbif.sampling.chunk_size` (e.g. 25000) or `processing.aggregation.chunk_size`
+- Scale up to a larger memory instance if chunk tuning is insufficient
+- Logs include memory snapshots per stage; check which partition/step triggered the issue
 
 **Slow Processing**:
-- **Step 1 (Vectorization)**: Increase `vectorization.parallel_workers` (if more CPU cores available)
-- **Step 2 (GBIF)**: Processing is already optimized with spatial bounding box filtering
-- Verify spatial bounding box filtering is working (check logs for "No records in wetland region")
-- Consider using a larger instance type for faster CPU performance
+- Stage 1 depends on download throughput + GDAL; ensure tiles reside in the same region and instance has good network
+- Stage 2 speed improves with higher `gbif.sampling.chunk_size` and more CPU; ensure RAM headroom before increasing
+- Stage 3 responds to larger instances or smaller aggregation batch sizes
 
 **GBIF Data Access Issues**:
 - Ensure path has trailing slash: `occurrence/2023-01-01/occurrence.parquet/`
@@ -549,15 +556,15 @@ The pipeline has checkpointing enabled in Step 2 (GBIF processing).
 To resume:
 1. Check what completed:
    ```bash
-   aws s3 ls s3://csdr-gbif-global-wetlands/wetlands_data/vectors/
-   aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/
+   aws s3 ls s3://csdr-gbif-global-wetlands/wetlands_data/cog/
+   aws s3 ls s3://csdr-gbif-global-wetlands/intermediate/gbif_summaries/
    ```
 2. Use skip flags for completed steps:
    ```bash
-   # If vectorization done
+   # If wetlands COG already built
    docker run ... python3 src/run_pipeline.py --skip-vectorization
 
-   # If both vectorization and GBIF processing done
+   # If both COG build and GBIF partition sampling done
    docker run ... python3 src/run_pipeline.py --skip-vectorization --skip-gbif-processing
    ```
 
@@ -567,8 +574,7 @@ To resume:
 
 **From EC2**:
 ```bash
-aws s3 cp s3://csdr-gbif-global-wetlands/outputs/wetland_observations.parquet .
-aws s3 cp s3://csdr-gbif-global-wetlands/outputs/species_summary_by_habitat.parquet .
+aws s3 cp s3://csdr-gbif-global-wetlands/outputs/species_wetland_counts.csv .
 ```
 
 **Directly to local machine**:

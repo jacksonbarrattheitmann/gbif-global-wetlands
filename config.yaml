@@ -7,10 +7,20 @@ s3:
 
   # Folder paths (relative to bucket)
   wetland_tiles_raw: "wetlands_data/"
-  wetland_vectors: "wetlands_data/vectors/"
+  wetland_cog: "wetlands_data/cog/"
   intermediate: "intermediate/"
+  gbif_summaries: "intermediate/gbif_summaries/"
   outputs: "outputs/"
   logs: "logs/"
+
+# Local storage configuration for staging large files
+local_storage:
+  base_dir: "./local_data"
+  wetlands_tile_dir: "./local_data/wetlands_tiles"
+  wetlands_cog_path: "./local_data/wetlands_global_cog.tif"
+  wetlands_vrt_path: "./local_data/wetlands_global_mosaic.vrt"
+  gbif_summary_dir: "./local_data/gbif_partition_summaries"
+  temp_dir: "./local_data/tmp"
 
 # GBIF Data Configuration
 gbif:
@@ -33,7 +43,6 @@ gbif:
     require_coordinates: true
 
   # Columns to retain (optimize memory usage)
-  # Note: GBIF parquet uses lowercase column names
   columns:
     - "gbifid"
     - "scientificname"
@@ -50,28 +59,23 @@ gbif:
     - "year"
     - "month"
     - "day"
-    - "eventdate"
     - "basisofrecord"
     - "countrycode"
     - "taxonrank"
 
+  sampling:
+    chunk_size: 50000       # Number of points to sample from raster in each batch
+    fallback_class: 0       # Class to assign when raster returns nodata
+
 # Wetland Tile Configuration
 wetlands:
-  # For testing: set process_all to false and specify folder(s) to process
-  # For production: set process_all to true (processes all folders)
-  process_all: true
+  process_all: false
 
-  # Specific folder(s) to process (used when process_all = false)
-  # Folders are subfolders within wetlands_data/ containing .tif files
-  # Example: "GWL_FCS30_2020_E95_E120" for testing
   tile_folders:
-    - "GWL_FCS30_2020_test_test"
-    # Add more folders as needed:
-    # - "GWL_FCS30_2020_W85_W80"
-    # - "GWL_FCS30_2020_E120_E145"
+    - "GWL_FCS30_2020_W155_W175"
 
-  # Wetland class values to extract (180-187)
   wetland_classes:
+    0: "Non-wetland"
     180: "Permanent water"
     181: "Swamp"
     182: "Marsh"
@@ -81,47 +85,53 @@ wetlands:
     186: "Salt marsh"
     187: "Tidal flat"
 
-  # Vectorization parameters
-  vectorization:
-    simplify_tolerance: 0.0001  # Simplify geometries (degrees)
-    buffer_size: 0  # Buffer around wetlands (degrees), 0 = no buffer
+  download:
+    max_workers: 8
+    retry_attempts: 3
+    skip_existing: true
+
+  cog:
+    filename: "wetlands_global_cog.tif"
+    compression: "LZW"
+    blocksize: 512
+    overview_levels: [2, 4, 8, 16]
+    dtype: "uint16"
+    nodata: 0
 
 # Processing Configuration
 processing:
-  # Tile Vectorization (Step 1)
-  vectorization:
-    parallel_workers: 14  # Number of tiles to process in parallel (use number of CPU cores)
+  wetlands_cog:
+    rebuild: false         # Rebuild COG even if files already exist
 
-  # GBIF Processing (Step 2)
   gbif_processing:
-    parallel_workers: 2   # Number of GBIF partitions to process in parallel (currently sequential)
-    spatial_join_predicate: "within"  # Spatial predicate: "within" or "intersects"
+    parallel_workers: 2    # Number of GBIF partitions to process concurrently
+    skip_existing: true    # Skip GBIF summaries that already exist
+    max_partitions: 3   # Optional cap for testing
 
-  # Checkpointing (applies to GBIF processing)
-  checkpointing: true
-  checkpoint_interval: 10  # Save checkpoint every N partitions
+  aggregation:
+    chunk_size: 250        # Number of partition summaries to load at once when aggregating
 
 # Output Configuration
 outputs:
-  format: "parquet"  # "parquet" or "csv"
-  compression: "snappy"  # For parquet: "snappy", "gzip", "brotli"
-
-  # Output file names
-  wetland_observations: "wetland_observations"
-  species_summary: "species_summary_by_habitat"
-
-  # Include additional summary columns
-  include_wetland_type_counts: true  # Add counts per wetland type in species summary
+  partition_summary_format: "parquet"
+  partition_summary_prefix: "gbif_partition_summary_"
+  final_species_summary: "species_wetland_counts.csv"
+  final_format: "csv"
+  final_compression: null
 
 # Logging Configuration
 logging:
-  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  level: "INFO"
   format: "{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}"
   log_to_file: true
   log_file: "pipeline.log"
 
-# Performance Tuning (Advanced)
+# Performance tuning and memory guidance
 performance:
-  use_spatial_index: true  # Use R-tree spatial indexing
-  optimize_vector_geometries: true  # Simplify and clean geometries
-  cache_wetland_vectors: true  # Keep vectors in memory during processing
+  raster_read_threads: 4
+  raster_cache_max_gb: 4
+  gbif_summary_dtype: "int64"
+  notes:
+    wetlands_stage_peak_gb: 12   # Estimated peak memory (GB) when staging wetlands
+    gbif_partition_peak_gb: 6     # Estimated peak memory (GB) while processing one GBIF partition
+    aggregation_peak_gb: 8        # Estimated peak memory (GB) during final aggregation

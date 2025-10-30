@@ -2,6 +2,7 @@
 Utility functions for GBIF Global Wetlands Analysis Pipeline
 """
 
+import os
 import yaml
 import boto3
 import s3fs
@@ -167,6 +168,70 @@ def download_from_s3(bucket: str, s3_key: str, local_path: str,
         logger.info("Download complete")
 
 
+def ensure_directory(path: str) -> Path:
+    """
+    Ensure a directory exists locally, creating it if necessary.
+
+    Args:
+        path: Directory path
+
+    Returns:
+        Path object pointing to the directory
+    """
+    directory = Path(path)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def ensure_parent_directory(path: str) -> Path:
+    """
+    Ensure the parent directory of the given file path exists.
+
+    Args:
+        path: File path whose parent directory should exist
+
+    Returns:
+        Path object pointing to the parent directory
+    """
+    parent_dir = Path(path).parent
+    parent_dir.mkdir(parents=True, exist_ok=True)
+    return parent_dir
+
+
+def s3_object_exists(bucket: str, key: str, s3_client=None) -> bool:
+    """
+    Check whether an object exists in S3.
+
+    Args:
+        bucket: Bucket name
+        key: Object key
+        s3_client: Optional boto3 client reuse
+
+    Returns:
+        True if the object exists, otherwise False
+    """
+    if s3_client is None:
+        s3_client = get_s3_client()
+
+    try:
+        s3_client.head_object(Bucket=bucket, Key=key)
+        return True
+    except Exception:
+        return False
+
+
+def delete_local_file(path: str) -> None:
+    """
+    Delete a local file if it exists.
+
+    Args:
+        path: File path to delete
+    """
+    file_path = Path(path)
+    if file_path.exists():
+        file_path.unlink()
+
+
 def get_wetland_tile_list(config: Dict[str, Any], s3_client=None) -> List[str]:
     """
     Get list of wetland tiles to process based on configuration.
@@ -247,11 +312,12 @@ def get_wetland_class_name(wetland_class: int, config: Dict[str, Any]) -> str:
     Returns:
         Wetland class name
     """
+    wetland_classes = config['wetlands']['wetland_classes']
+    if wetland_class in wetland_classes:
+        return wetland_classes[wetland_class]
     if wetland_class == 0:
         return "Non-wetland"
-
-    wetland_classes = config['wetlands']['wetland_classes']
-    return wetland_classes.get(wetland_class, f"Unknown ({wetland_class})")
+    return f"Unknown ({wetland_class})"
 
 
 def format_bytes(bytes_size: int) -> str:
@@ -281,7 +347,7 @@ def validate_config(config: Dict[str, Any]) -> bool:
     Returns:
         True if valid, raises ValueError if invalid
     """
-    required_sections = ['s3', 'gbif', 'wetlands', 'processing', 'outputs']
+    required_sections = ['s3', 'gbif', 'wetlands', 'processing', 'outputs', 'local_storage']
 
     for section in required_sections:
         if section not in config:
@@ -290,10 +356,18 @@ def validate_config(config: Dict[str, Any]) -> bool:
     # Validate S3 config
     s3_config = config['s3']
     required_s3_fields = ['bucket', 'region', 'wetland_tiles_raw',
-                          'wetland_vectors', 'intermediate', 'outputs']
+                          'wetland_cog', 'intermediate', 'gbif_summaries', 'outputs']
     for field in required_s3_fields:
         if field not in s3_config:
             raise ValueError(f"Missing required S3 config field: {field}")
+
+    # Validate local storage config
+    local_storage = config['local_storage']
+    required_local_fields = ['base_dir', 'wetlands_tile_dir', 'wetlands_cog_path',
+                             'wetlands_vrt_path', 'gbif_summary_dir', 'temp_dir']
+    for field in required_local_fields:
+        if field not in local_storage:
+            raise ValueError(f"Missing required local_storage config field: {field}")
 
     # Validate wetlands config
     wetlands_config = config['wetlands']

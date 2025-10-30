@@ -12,15 +12,13 @@ All phases (1-4) have been implemented and tested:
 - 🔲 Phase 5: Additional Spatial Layers (future enhancement)
 
 **Key Implementations**:
-- Folder-based tile organization for flexible testing/production runs
-- Spatial bounding box filtering for massive performance improvement
-- Parallel tile vectorization with multiprocessing
-- **Worker-based S3 saving architecture** - eliminates main process memory bottleneck
-- Comprehensive memory management with explicit cleanup and garbage collection
-- Sequential GBIF partition processing for memory efficiency
-- GBIF lowercase column schema compatibility
-- Checkpointing for fault tolerance
-- Complete documentation suite (README, project_plan, fresh_instructions)
+- GDAL-based wetland mosaic pipeline that produces a single Cloud-Optimized GeoTIFF (COG)
+- Local caching strategy for wetland tiles with resumable downloads and rebuild toggles
+- Chunked raster sampling of GBIF partitions with configurable batching to cap memory use
+- Per-partition species summaries persisted to both local storage and S3 for easy resume/skip logic
+- Deterministic global aggregation that streams partition summaries in batches to limit RAM pressure
+- Comprehensive logging of memory usage and runtime checkpoints across every stage
+- Documentation-driven configuration (config.yaml, README, project_plan) kept in sync with implementation
 
 ## Project Overview
 This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset. The goal is to identify which species observations occur in wetland habitats and summarize species' wetland vs. non-wetland habitat use patterns.
@@ -42,12 +40,11 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 ## Python Libraries
 
 ### Geospatial Processing
-- **geopandas**: Vector operations and spatial joins
-- **rasterio**: Reading wetland GeoTIFF files
-- **shapely**: Geometric operations
-- **pyproj**: Coordinate reference system handling
-- **rasterio.features**: Vectorizing raster data
-- **fiona**: Vector I/O operations
+- **rasterio**: Reading/sampling wetland rasters and producing the final COG
+- **GDAL utilities** (`gdalbuildvrt`, `gdal_translate`): Mosaic construction and COG translation
+- **numpy**: Efficient numerical operations during raster sampling
+- **pyproj**: Coordinate reference system handling (validation only)
+- **geopandas** *(optional)*: Only needed for diagnostic vector work; no longer in the core pipeline
 
 ### Data Processing
 - **pandas**: Tabular data manipulation
@@ -101,115 +98,65 @@ This project analyzes global biodiversity patterns in wetlands by intersecting G
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                  2. WETLAND DATA PROCESSING                      │
+│              1. WETLAND RASTER PREPARATION                       │
 ├─────────────────────────────────────────────────────────────────┤
-│ • Vectorize each wetland tile (keep only values 180-187)        │
-│ • Merge wetland polygons into single global vector layer        │
-│ • Optimize geometry (dissolve by wetland class if needed)       │
-│ • Export to efficient format (GeoParquet or Shapefile chunks)   │
+│ • Enumerate tiles from S3 and cache locally                      │
+│ • Build global VRT and translate to Cloud Optimized GeoTIFF      │
+│ • Upload COG back to S3 for reuse                                │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                   3. GBIF DATA FILTERING                         │
+│             2. GBIF PARTITION FILTERING                          │
 ├─────────────────────────────────────────────────────────────────┤
-│ • Read GBIF Parquet files in chunks/partitions                  │
-│ • Apply filters (taxonomy, year, basis of record, rank)         │
-│ • Select relevant columns                                       │
-│ • Convert to GeoDataFrame                                       │
+│ • Stream parquet partitions from GBIF public bucket              │
+│ • Apply filters (taxonomy, year, basis, coordinates)             │
+│ • Restrict to COG bounding box                                   │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                  4. SPATIAL INTERSECTION                         │
+│    3. RASTER SAMPLING & PARTITION SUMMARIES                      │
 ├─────────────────────────────────────────────────────────────────┤
-│ • Perform spatial join between GBIF points and wetland vectors  │
-│ • Observations in wetlands: assign wetland class (180-187)      │
-│ • Observations outside wetlands: assign class 0                 │
-│ • Create raw processed output with all observations             │
+│ • Sample wetlands COG at GBIF coordinates (chunked)              │
+│ • Build per-species counts for each wetland class                │
+│ • Persist summaries locally and to s3://.../gbif_summaries/      │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│                    5. OUTPUT GENERATION                          │
+│               4. GLOBAL AGGREGATION                              │
 ├─────────────────────────────────────────────────────────────────┤
-│ • Output 1: Wetland observations table (wetland_class > 0)      │
-│ • Output 2: Species summary table (counts by habitat type)      │
-│ • Write outputs to S3 as CSV/Parquet                            │
-└─────────────────────────────────────────────────────────────────┘
-                              ↓
-┌─────────────────────────────────────────────────────────────────┐
-│            6. FUTURE: SPATIAL SUMMARIZATION                      │
-├─────────────────────────────────────────────────────────────────┤
-│ • Add biomes (14 classes) column                                │
-│ • Add biogeographic realms (8 classes) column                   │
-│ • Intersect with reference spatial datasets                     │
+│ • Stream partition summaries in batches                          │
+│ • Sum class counts into global per-species statistics            │
+│ • Export final CSV + analytics to outputs/                       │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ## Detailed Processing Steps
 
-### Step 1: Wetland Data Vectorization
-1. List all wetland GeoTIFF files from S3 bucket
-2. For each tile:
-   - Read raster data
-   - Mask to include only wetland classes (180-187)
-   - Vectorize using `rasterio.features.shapes()`
-   - Convert to GeoDataFrame with wetland_class attribute
-3. Concatenate all tile vectors
-4. Dissolve/merge geometries by wetland_class (optional, for simplification)
-5. Save merged wetland vector to S3 (GeoParquet format recommended)
+### Step 1: Wetland Raster Preparation
+1. Enumerate all wetland GeoTIFF tiles from `s3://{bucket}/wetlands_data/`.
+2. Download tiles concurrently to the configured local cache, skipping existing files unless `processing.wetlands_cog.rebuild` is true.
+3. Write an input list for GDAL and execute `gdalbuildvrt` to stitch the rasters into a global VRT without loading all pixels into memory.
+4. Execute `gdal_translate -of COG` with compression, block size, and overview parameters pulled from `config.yaml` to produce the reusable wetlands COG.
+5. Upload the final COG to S3 and keep the local copy for GBIF sampling.
 
-**Optimization**: Process tiles in parallel using multiprocessing with ProcessPoolExecutor
+**Optimization**: GDAL streaming keeps peak memory under ~12 GB even for the full mosaic, assuming tiles are processed serially during translation.
 
-### Step 2: GBIF Data Filtering & Processing
-1. List all Parquet files in `s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/`
-2. Read GBIF native partitions sequentially to filter data:
-   - `year >= 2000 AND year <= 2022`
-   - `kingdom IN ['Plantae', 'Animalia']`
-   - `basisOfRecord NOT IN ['LIVING_SPECIMEN', 'FOSSIL_SPECIMEN']`
-   - `taxonRank == 'SPECIES'`
-   - `decimalLatitude IS NOT NULL AND decimalLongitude IS NOT NULL`
-3. Select columns of interest:
-   - `gbifID`, `scientificName`, `species`, `kingdom`, `phylum`, `class`, `order`, `family`, `genus`
-   - `decimalLatitude`, `decimalLongitude`, `coordinateUncertaintyInMeters`
-   - `year`, `month`, `day`, `eventDate`
-   - `basisOfRecord`, `countryCode`
-   - Other relevant fields as needed
-4. Create Point geometries from coordinates
+### Step 2: GBIF Partition Filtering
+1. Stream GBIF partitions directly from the public bucket using anonymous access.
+2. Apply field-level filters (years, kingdoms, basis of record, taxon rank, coordinate validity) immediately after loading to shrink the working set.
+3. Discard points outside the COG bounding box (with buffer) to avoid unnecessary raster sampling.
+4. Retain only the columns required for downstream summaries (taxonomy + location).
 
-### Step 3: Spatial Intersection
-1. Load wetland vector layer (or process in chunks if too large)
-2. Process GBIF data in spatial chunks (e.g., by lat/lon grid cells):
-   - For each chunk of GBIF points:
-     - Spatial join with wetland vectors (sjoin with 'within' or 'intersects')
-     - Points that match: assign `wetland_class` from vector
-     - Points that don't match: assign `wetland_class = 0`
-3. Combine results and write to intermediate format
+### Step 3: Raster Sampling & Partition Summaries
+1. Sample the wetlands COG for each record in batches (`gbif.sampling.chunk_size`) to bind memory usage (~6 GB at default settings).
+2. Replace nodata with the configured fallback class (0) so all observations receive a deterministic wetland assignment.
+3. Generate per-species counts for each raster class (`class_0`, `class_180`, ... `class_187`) plus totals.
+4. Persist each partition summary locally **and** to `s3://{bucket}/intermediate/gbif_summaries/`, enabling restart/skip semantics.
 
-**Optimization**: Use spatial indexing, process by geographic regions
-
-### Step 4: Output Generation
-
-#### Output 1: Wetland Observations Table
-- Filter raw processed data to `wetland_class > 0`
-- Columns (example from `gbif_wetland_observations_example.csv`):
-  - `gbifID`, `scientificName`, `species`, taxonomic classification
-  - `decimalLatitude`, `decimalLongitude`, `coordinateUncertaintyInMeters`
-  - `year`, `month`, `day`, `eventDate`
-  - `wetland_class`, `wetland_type` (human-readable label)
-  - `countryCode`, `basisOfRecord`
-- Write to S3 as CSV or Parquet
-
-#### Output 2: Species Summary Table
-- Group all observations by `species`
-- For each species, count:
-  - `n_wetland_obs`: observations where `wetland_class > 0`
-  - `n_non_wetland_obs`: observations where `wetland_class == 0`
-  - `total_obs`: total observations
-  - Optional: counts per wetland type (180-187)
-- Columns (example from `summarized_species_by_habitat_type_example.csv`):
-  - `species`, `kingdom`, `phylum`, `class`, `order`, `family`, `genus`
-  - `n_wetland_obs`, `n_non_wetland_obs`, `total_obs`
-  - `prop_wetland`: proportion of observations in wetlands
-- Write to S3 as CSV or Parquet
+### Step 4: Global Aggregation
+1. Stream partition summaries in batches (`processing.aggregation.chunk_size`) to keep RAM under ~8 GB.
+2. Sum numeric columns by species while propagating the first non-null taxonomy metadata.
+3. Calculate helper metrics (`wetland_observations`, `wetland_fraction`) and export the final CSV/Parquet to the outputs directory.
 
 ## Implementation Strategy
 
@@ -241,55 +188,40 @@ This approach validates the entire pipeline logic before committing to the full 
 5. Upload initial subset of wetland tiles to S3 (e.g., 5-10 tiles for testing)
 
 ### Phase 2: Build Configurable Workflow
-**Key Feature**: Configuration file (YAML) to control processing scope
-
-Example configuration parameters:
+**Key Feature**: Single source of truth `config.yaml` controls local caches, S3 paths, rebuild toggles, sampling batch sizes, and aggregation behaviour. Example (abridged):
 ```yaml
-wetland_tiles:
-  process_all: false  # Set to true for production run
-  tile_list:  # Specific tiles to process (empty = all tiles)
-    - "GWL_FCS30_2020_E30S5.tif"
-    - "GWL_FCS30_2020_E35S5.tif"
-    # ... add more for testing
+s3:
+  wetland_tiles_raw: "wetlands_data/"
+  wetland_cog: "wetlands_data/cog/"
+  gbif_summaries: "intermediate/gbif_summaries/"
 
-gbif_data:
-  snapshot_date: "2023-01-01"
-  chunk_size: 1000000  # Number of records per processing chunk
+local_storage:
+  wetlands_tile_dir: "./local_data/wetlands_tiles"
+  wetlands_cog_path: "./local_data/wetlands_global_cog.tif"
+  gbif_summary_dir: "./local_data/gbif_partition_summaries"
+
+gbif:
+  filters:
+    year_min: 2000
+    year_max: 2022
+  sampling:
+    chunk_size: 50000
+    fallback_class: 0
 
 processing:
-  parallel_workers: 4  # Number of parallel processes
-
-output:
-  format: "parquet"  # or "csv"
-  compression: "snappy"
+  wetlands_cog:
+    rebuild: false
+  gbif_processing:
+    skip_existing: true
+  aggregation:
+    chunk_size: 250
 ```
 
 Build workflow scripts:
-1. **Script 1**: Wetland vectorization (`vectorize_wetlands.py`)
-   - Read tile list from config (or all 961 tiles if `process_all: true`)
-   - Vectorize each tile in parallel
-   - Output individual vectors or merged vector to S3
-   - Log progress and statistics
-
-2. **Script 2**: GBIF filtering and spatial intersection (`process_gbif.py`)
-   - Read GBIF parquet files in chunks
-   - Apply filters (taxonomy, year, basis of record, etc.)
-   - Load wetland vectors from S3
-   - Spatial join: GBIF points with wetland vectors
-   - **Handle non-matching records**: Assign wetland_class = 0 to all records outside wetland coverage
-   - Write intermediate results to S3
-
-3. **Script 3**: Output generation (`generate_outputs.py`)
-   - Read intermediate results
-   - Generate Output 1: Wetland observations table
-   - Generate Output 2: Species summary table
-   - Write to S3 in specified format
-
+1. **Script 1**: Wetland COG preparation (`prepare_wetlands_cog.py`)
+2. **Script 2**: GBIF raster sampling & per-partition summaries (`process_gbif.py`)
+3. **Script 3**: Global aggregation (`generate_outputs.py`)
 4. **Script 4**: Main orchestration (`run_pipeline.py`)
-   - Read configuration
-   - Execute scripts in sequence
-   - Handle checkpointing and error recovery
-   - Log overall progress
 
 ### Phase 3: Testing with Subset
 1. Configure workflow for small test area:
@@ -297,15 +229,12 @@ Build workflow scripts:
    - Upload tiles to S3
    - Update config to process only these tiles
 2. Run full pipeline on AWS:
-   - Vectorize test tiles
-   - Process GBIF data (global dataset)
-   - Generate outputs
-   - **Validate**: Most GBIF records should get wetland_class = 0 (as expected)
-   - Check that wetland assignments look reasonable
+   - Build the wetlands COG (fast with subset)
+   - Process GBIF partitions, confirm runtime and memory budgets
+   - Verify partition summaries saved locally and to S3
 3. Review outputs:
-   - Verify output table schemas match examples
-   - Check data quality and spatial assignment logic
-   - Compare summary statistics
+   - Spot-check sampled values versus the COG
+   - Validate class distributions (`class_0` dominance, wetland classes present where expected)
 4. Refine and optimize based on test results
 
 ### Phase 4: Scale to Production
@@ -315,9 +244,9 @@ Build workflow scripts:
    - Adjust parallel workers and chunk sizes based on test performance
 3. Scale up EC2 instance if needed
 4. Run full production pipeline:
-   - Vectorize all 961 tiles
-   - Process global GBIF dataset
-   - Generate final outputs
+   - Build the full COG once (can be reused in reruns)
+   - Process all GBIF partitions to generate per-partition summaries
+   - Aggregate into the global species CSV
 5. Monitor progress, handle any failures/restarts
 6. Validate and QA/QC final outputs
 
@@ -330,74 +259,66 @@ Build workflow scripts:
 ## Resource Considerations
 
 ### Storage Requirements
-- **GBIF data**: Read-only from public bucket (~116 GB for Florida, likely 1-10+ TB globally)
-- **Wetland tiles**: 961 GeoTIFF files (~estimate 50-200 GB total)
-- **Wetland vector**: After vectorization (~estimate 10-50 GB)
-- **Intermediate outputs**: ~1-2 TB
-- **Final outputs**: ~10-100 GB
+- **GBIF data**: Read-only from public bucket (~1-10+ TB globally, no local persistence)
+- **Wetland tiles**: 961 GeoTIFF files (~50-200 GB total) cached locally as needed
+- **Wetland COG**: Single compressed GeoTIFF (~80-150 GB depending on compression/overviews)
+- **Partition summaries**: ~2000 Parquet/CSV files totalling 50-150 GB (class counts only)
+- **Final outputs**: Single CSV/Parquet (<1 GB) + optional analytics
 
 ### Compute Requirements
-- **Memory**: 32-128 GB RAM recommended for geospatial operations
-- **CPU**: Multi-core for parallel processing (8-32 cores)
-- **Processing time**: Estimate 10-48 hours for full pipeline depending on instance type
-- **Cost optimization**: Use Spot Instances, process in batches, clean up intermediate data
+- **Memory**:
+  - Stage 1 (COG build): ~12 GB peak (GDAL streaming)
+  - Stage 2 (partition sampling): ~6-8 GB per worker at default chunk size
+  - Stage 3 (aggregation): ~8 GB when batching 250 partition files
+- **CPU**: Multi-core recommended (8-16 vCPUs) – more cores reduce GBIF partition time
+- **Processing time**: Estimate 8-30 hours for full pipeline depending on instance type and concurrency
+- **Cost optimization**: Use Spot Instances, tune chunk sizes to hardware, clean up intermediary S3 data after validation
 
 ### Cost Estimates
-- EC2 (r6i.4xlarge, 128GB RAM, 16 vCPUs): ~$1-2/hr on-demand, ~$0.30-0.60/hr spot
-- S3 storage: ~$0.023/GB/month
-- Data transfer: Minimal (using AWS public dataset in same region)
-- **Estimated total**: $50-300 depending on optimization and processing time
+- EC2 (r6i.4xlarge, 128 GB RAM, 16 vCPUs): ~$1-2/hr on-demand, ~$0.30-0.60/hr Spot
+- Smaller test runs succeed on r6i.2xlarge (64 GB, 8 vCPUs) at ~$0.15-0.30/hr Spot
+- S3 storage: ~$0.023/GB/month (COG + summaries dominate ongoing storage)
+- Data transfer: Minimal (processing within ap-southeast-2)
+- **Estimated total**: $40-200 depending on runtime, concurrency, and Spot availability
 
 ## Key Design Decisions
 
-1. **Vectorize wetlands first**: More efficient than raster-point intersection for billions of points
-2. **Use Parquet/GeoParquet**: Efficient columnar storage for large tabular/spatial data
-3. **Spatial bounding box filtering**: Pre-filter GBIF data by wetland extent for 10-100x speedup
-4. **Native partition processing**: Process GBIF's native partitions sequentially for memory efficiency
-5. **Parallel tile vectorization**: Use multiprocessing to vectorize wetland tiles in parallel
-6. **AWS infrastructure**: Necessary for data scale, co-located with GBIF public dataset
-7. **Worker-based S3 saving**: Workers save directly to S3 (not through main process) to eliminate memory bottleneck
+1. **Single wetlands COG**: Sampling a raster is faster and more memory efficient than handling massive vector geometries.
+2. **Per-partition species summaries**: Writing compact summaries per GBIF partition keeps memory flat and enables resumability.
+3. **Chunked raster sampling**: Configurable batch sizes cap RAM usage while exploiting sequential read performance.
+4. **Dual persistence (local + S3)**: Partition outputs are stored both locally and in S3 to guard against instance failures.
+5. **Config-driven execution**: All knobs (chunk sizes, rebuild flags, formats) live in YAML, supporting seamless test → prod promotion.
+6. **GDAL-based mosaicking**: Using `gdalbuildvrt`/`gdal_translate` avoids Python-level memory blowups during COG creation.
 
 ## Memory Architecture & Optimizations
 
-### Worker-Based S3 Saving Architecture
-**Problem Solved**: Original architecture routed all GeoDataFrames (100MB-1GB each) through the main process, causing memory accumulation of 50+ GB over 961 tiles despite explicit deletion.
+### Stage 1 – Wetlands COG
+- **Peak RAM**: ~12 GB while GDAL streams tiles into the output dataset.
+- **Key tactics**: Stream tiles via `gdalbuildvrt`, translate with tiling/compression, remove temp lists once finished.
+- **Local I/O**: Tiles cached on disk; VRT + COG reused between runs. Rebuild toggle prevents redundant work.
 
-**Solution**: Workers now handle complete tile processing independently:
-```
-Worker Process:
-  1. Download tile from S3
-  2. Vectorize to GeoDataFrame
-  3. Save directly to S3
-  4. Delete GeoDataFrame and force garbage collection
-  5. Return only metadata (S3 path + feature count) to main process
+### Stage 2 – GBIF Partition Sampling
+- **Peak RAM**: ~6-8 GB per worker using the default 50k sampling batch.
+- **Key tactics**:
+  - Immediately drop unused columns post-filter.
+  - Replace nodata values during sampling to avoid mixed dtypes.
+  - Force `gc.collect()` after every partition to release pandas/numpy buffers.
+  - Optional `max_partitions` cap for smoke testing on small subsets.
 
-Main Process:
-  - Lightweight coordinator
-  - Receives only strings/tuples (~100 bytes per tile)
-  - Memory stays constant at 1-2GB
-```
-
-### Memory Management Best Practices Implemented
-1. **Explicit cleanup of large objects**: All numpy arrays, GeoDataFrames, and intermediate data structures explicitly deleted with `del`
-2. **Forced garbage collection**: `gc.collect()` called in workers after each tile and in main process every 10 tiles
-3. **Early cleanup on all code paths**: Memory freed on success, failure, early return, and exception paths
-4. **Future reference cleanup**: Completed futures removed from tracking dict immediately to prevent accumulation
-5. **Temporary file cleanup**: All disk-based temp files cleaned in `finally` blocks
-
-### Performance Characteristics
-- **Worker memory**: Peaks at 1-5GB per tile, drops immediately after
-- **Main process memory**: Constant 1-2GB throughout entire run
-- **No memory accumulation**: Tested stable over 100+ tiles
-- **Scalable**: Can process all 961 tiles without memory issues
+### Stage 3 – Global Aggregation
+- **Peak RAM**: ~8 GB when loading 250 partition summaries at a time.
+- **Key tactics**:
+  - Batch partition files according to `aggregation.chunk_size`.
+  - Clean up intermediate DataFrames promptly.
+  - Persist final CSV and keep local copy for validation.
 
 ## Risk Mitigation
 
-- **Data volume**: Use incremental processing and checkpointing
-- **Memory issues**: ✅ Solved with worker-based S3 architecture, explicit cleanup, and garbage collection
-- **Coordinate systems**: Ensure consistent CRS (WGS84/EPSG:4326) throughout
-- **Geometry validation**: Handle invalid geometries in wetland vectors
-- **Cost overruns**: Set up AWS budgets and alerts, use Spot Instances
+- **Wetlands COG size**: Use compression + overviews; rebuild only when tile inputs change.
+- **Partition reprocessing**: Skip logic avoids re-sampling completed partitions; keep local + S3 copies.
+- **Memory pressure**: Tune sampling/aggregation chunk sizes to available RAM; monitor loguru memory output.
+- **GDAL availability**: Docker image pre-installs GDAL CLI utilities; scripts emit actionable errors if missing.
+- **Cost overruns**: Prefer Spot instances, tear down once final CSV validated, clean intermediate S3 data.
 
 ## Next Steps
 
@@ -409,22 +330,19 @@ Main Process:
 3. **Build Docker container**:
    - Create Dockerfile with all Python dependencies
    - Test container builds successfully
-4. **Develop configurable workflow scripts** (Phase 2):
-   - `config.yaml` - Configuration file template
-   - `vectorize_wetlands.py` - Wetland tile vectorization
-   - `process_gbif.py` - GBIF filtering and spatial intersection
-   - `generate_outputs.py` - Output table generation
-   - `run_pipeline.py` - Main orchestration script
-   - `requirements.txt` - Python dependencies
-5. **Upload subset of wetland tiles** for testing:
-   - Select 5-10 representative tiles
-   - Upload to S3
+4. **Finalize configurable workflow scripts** (Phase 2):
+   - `prepare_wetlands_cog.py` - Wetland mosaic + COG publication
+   - `process_gbif.py` - GBIF filtering, raster sampling, per-partition summaries
+   - `generate_outputs.py` - Global aggregation from partition summaries
+   - `run_pipeline.py` - Orchestration with step skipping/logging
+   - `config.yaml` / `requirements.txt` - Updated to reflect new pipeline
+5. **Upload subset of wetland tiles** for testing and cache locally
 6. **Run test workflow on AWS** (Phase 3):
    - Execute pipeline with subset configuration
-   - Validate outputs
-   - Refine and optimize
+   - Validate partition summaries and final CSV
+   - Tune chunk sizes / concurrency for target hardware
 7. **Scale to production** (Phase 4):
    - Upload all 961 wetland tiles
-   - Update configuration for full processing
-   - Execute production run
-   - Validate final outputs
+   - Rebuild global COG (once)
+   - Process all GBIF partitions + aggregate final output
+   - Validate and archive intermediate outputs as needed

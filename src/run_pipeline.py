@@ -1,10 +1,10 @@
 """
 Main Pipeline Orchestration Script
 
-This script orchestrates the complete GBIF-Wetlands analysis pipeline:
-1. Vectorize wetland tiles
-2. Process GBIF data and perform spatial intersection
-3. Generate output tables
+This script orchestrates the raster-based GBIF wetlands analysis pipeline:
+1. Prepare wetlands COG (download, mosaic, and convert to Cloud-Optimized GeoTIFF)
+2. Process GBIF partitions with raster sampling to build per-species summaries
+3. Aggregate partition summaries into a global per-species statistics file
 """
 
 import argparse
@@ -14,7 +14,7 @@ from loguru import logger
 import traceback
 
 from utils import load_config, setup_logging, validate_config
-import vectorize_wetlands
+import prepare_wetlands_cog
 import process_gbif
 import generate_outputs
 
@@ -60,18 +60,27 @@ def run_pipeline(config_path: str = "config.yaml",
             tile_folders = config['wetlands'].get('tile_folders', [])
             logger.info(f"  Tile folders to process: {len(tile_folders)} ({', '.join(tile_folders)})")
 
-        logger.info(f"  Output format: {config['outputs']['format']}")
-        logger.info(f"  Vectorization workers: {config['processing']['vectorization']['parallel_workers']}")
-        logger.info(f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}")
+        logger.info(
+            f"  Wetland download workers: {config['wetlands']['download']['max_workers']}"
+        )
+        logger.info(
+            f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}"
+        )
+        logger.info(
+            f"  Partition summary format: {config['outputs']['partition_summary_format']}"
+        )
+        logger.info(
+            f"  Final summary format: {config['outputs']['final_format']}"
+        )
 
-        # Step 1: Vectorize wetland tiles
+        # Step 1: Prepare wetlands COG
         if not skip_vectorization:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 1: WETLAND VECTORIZATION")
+            logger.info("STEP 1: WETLAND COG PREPARATION")
             logger.info("=" * 80)
 
             try:
-                vectorize_wetlands.main(config_path)
+                prepare_wetlands_cog.main(config_path)
                 logger.info("Step 1 completed successfully")
             except Exception as e:
                 logger.error(f"Step 1 failed: {str(e)}")
@@ -79,13 +88,13 @@ def run_pipeline(config_path: str = "config.yaml",
                 raise
         else:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 1: WETLAND VECTORIZATION - SKIPPED")
+            logger.info("STEP 1: WETLAND COG PREPARATION - SKIPPED")
             logger.info("=" * 80)
 
-        # Step 2: Process GBIF data and spatial intersection
+        # Step 2: Process GBIF partitions with raster sampling
         if not skip_gbif_processing:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: GBIF PROCESSING AND SPATIAL INTERSECTION")
+            logger.info("STEP 2: GBIF RASTER SAMPLING")
             logger.info("=" * 80)
 
             try:
@@ -97,13 +106,13 @@ def run_pipeline(config_path: str = "config.yaml",
                 raise
         else:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: GBIF PROCESSING - SKIPPED")
+            logger.info("STEP 2: GBIF RASTER SAMPLING - SKIPPED")
             logger.info("=" * 80)
 
-        # Step 3: Generate output tables
+        # Step 3: Aggregate global summary
         if not skip_output_generation:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: OUTPUT GENERATION")
+            logger.info("STEP 3: GLOBAL SPECIES SUMMARY")
             logger.info("=" * 80)
 
             try:
@@ -115,7 +124,7 @@ def run_pipeline(config_path: str = "config.yaml",
                 raise
         else:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: OUTPUT GENERATION - SKIPPED")
+            logger.info("STEP 3: GLOBAL SPECIES SUMMARY - SKIPPED")
             logger.info("=" * 80)
 
         # Pipeline complete
@@ -164,7 +173,7 @@ Examples:
   python run_pipeline.py --skip-vectorization --skip-gbif-processing
 
   # Run individual steps
-  python vectorize_wetlands.py --config config.yaml
+  python prepare_wetlands_cog.py --config config.yaml
   python process_gbif.py --config config.yaml
   python generate_outputs.py --config config.yaml
         """
@@ -180,7 +189,7 @@ Examples:
     parser.add_argument(
         "--skip-vectorization",
         action="store_true",
-        help="Skip wetland vectorization step (use existing vectors)"
+        help="Skip wetland COG preparation step (use existing raster)"
     )
 
     parser.add_argument(
@@ -192,7 +201,7 @@ Examples:
     parser.add_argument(
         "--skip-output-generation",
         action="store_true",
-        help="Skip output generation step"
+        help="Skip final aggregation step"
     )
 
     args = parser.parse_args()
