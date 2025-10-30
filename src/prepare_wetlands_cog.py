@@ -157,7 +157,7 @@ def build_vrt(file_list_path: Path, vrt_path: Path) -> None:
         "gdalbuildvrt",
         "-config",
         "GDAL_VRT_SKIP_NON_CONTRIBUTING_SOURCES",
-        "YES",
+        "TRUE",
         "-input_file_list",
         str(file_list_path),
         str(vrt_path),
