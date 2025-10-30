@@ -228,10 +228,14 @@ def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFr
         .set_index('species')
     )
 
-    combined = taxonomy.join(pivot, how='left').fillna(0)
+    combined = taxonomy.join(pivot, how='left')
 
     class_columns = [col for col in combined.columns if isinstance(col, int)]
-    combined['total_observations'] = combined[class_columns].sum(axis=1).astype(np.int64)
+    if class_columns:
+        combined[class_columns] = combined[class_columns].fillna(0).astype(np.int64)
+    else:
+        class_columns = []
+    combined['total_observations'] = combined[class_columns].sum(axis=1).astype(np.int64) if class_columns else 0
 
     combined = combined.reset_index()
 
