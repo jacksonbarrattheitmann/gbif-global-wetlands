@@ -106,7 +106,7 @@ processing:
   gbif_processing:
     parallel_workers: 2    # Number of GBIF partitions to process concurrently
     skip_existing: true    # Skip GBIF summaries that already exist
-    max_partitions: 3   # Optional cap for testing
+    max_partitions: 2   # Optional cap for testing
 
   aggregation:
     chunk_size: 250        # Number of partition summaries to load at once when aggregating
