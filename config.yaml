@@ -90,7 +90,7 @@ wetlands:
 processing:
   # Tile Vectorization (Step 1)
   vectorization:
-    parallel_workers: 8  # Number of tiles to process in parallel (use number of CPU cores)
+    parallel_workers: 14  # Number of tiles to process in parallel (use number of CPU cores)
 
   # GBIF Processing (Step 2)
   gbif_processing:

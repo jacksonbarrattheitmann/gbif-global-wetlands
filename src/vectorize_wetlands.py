@@ -20,6 +20,7 @@ from loguru import logger
 import sys
 import psutil
 import os
+import gc
 
 from utils import (
     load_config, setup_logging, get_s3_client,
@@ -187,7 +188,14 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
 
 
 def vectorize_tile_wrapper(args):
-    """Wrapper for multiprocessing"""
+    """
+    Wrapper for multiprocessing - vectorizes tile AND saves directly to S3
+
+    Returns:
+        - "SKIPPED" if partition already exists
+        - None if no wetlands found or error occurred
+        - S3 path (string) if successfully vectorized and saved
+    """
     tile_s3_key, config, temp_dir, tile_index, total_tiles = args
 
     tile_name = Path(tile_s3_key).name
@@ -199,9 +207,35 @@ def vectorize_tile_wrapper(args):
         return "SKIPPED"
 
     try:
-        return vectorize_tile(tile_s3_key, config, temp_dir, tile_index, total_tiles)
+        # Vectorize the tile
+        gdf = vectorize_tile(tile_s3_key, config, temp_dir, tile_index, total_tiles)
+
+        # If no wetlands, return None
+        if gdf is None:
+            return None
+
+        # Save directly to S3 (worker process handles this now)
+        partition_path = save_tile_partition(
+            gdf, tile_s3_key, config, tile_index, total_tiles
+        )
+
+        # Clean up GeoDataFrame in worker process
+        feature_count = len(gdf)
+        del gdf
+
+        # Force garbage collection in worker to free memory immediately
+        gc.collect()
+
+        # Return S3 path and feature count as tuple
+        if partition_path:
+            return (partition_path, feature_count)
+        else:
+            return None
+
     except Exception as e:
         logger.error(f"{prefix} FAILED - {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
         return None
 
 
@@ -339,12 +373,10 @@ def main(config_path: str = "config.yaml"):
             }
 
             # Process results as they complete
+            # Workers now return: "SKIPPED" | None | (s3_path, feature_count)
             for future in as_completed(future_to_tile):
                 tile_s3_key, _, _, tile_index, _ = future_to_tile[future]
                 tiles_processed += 1
-
-                # Initialize gdf to None for clean state each iteration
-                gdf = None
 
                 try:
                     result = future.result()
@@ -355,7 +387,6 @@ def main(config_path: str = "config.yaml"):
                     # Handle skipped tiles (partition already exists)
                     if isinstance(result, str) and result == "SKIPPED":
                         tiles_skipped += 1
-                        del result  # Clean up immediately
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
@@ -365,62 +396,32 @@ def main(config_path: str = "config.yaml"):
                     # Handle tiles with no wetland data (result is None)
                     if result is None:
                         tiles_no_data += 1
-                        del result  # Clean up immediately
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
                         log_memory_usage()
                         continue
 
-                    # Handle tiles with wetland data (result is GeoDataFrame)
-                    gdf = result
-                    del result  # Transfer ownership to gdf, clean up result variable
+                    # Handle tiles with wetland data (result is tuple: (s3_path, feature_count))
+                    # Worker already saved to S3 - we just record the statistics
+                    partition_path, feature_count = result
+                    tiles_with_data += 1
+                    total_features += feature_count
+                    saved_partitions.append(partition_path)
 
-                    # Double-check we have data (defensive programming)
-                    if len(gdf) > 0:
-                        tiles_with_data += 1
-                        total_features += len(gdf)
+                    logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
+                                f"({tiles_skipped} skipped, {tiles_with_data} with data, "
+                                f"{tiles_no_data} without data, {total_features} features)")
+                    log_memory_usage()
 
-                        # Save partition to S3 and clear from memory
-                        partition_path = save_tile_partition(
-                            gdf, tile_s3_key, config, tile_index, total_tiles
-                        )
-                        if partition_path:
-                            saved_partitions.append(partition_path)
-
-                        # Explicitly delete gdf to free memory
-                        del gdf
-
-                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
-                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
-                                  f"{tiles_no_data} without data, {total_features} features)")
-                        log_memory_usage()
-                    else:
-                        # Empty GeoDataFrame (shouldn't happen with our logic, but handle it)
-                        tiles_no_data += 1
-                        logger.warning(f"Tile returned empty GeoDataFrame instead of None")
-
-                        # Explicitly delete gdf to free memory
-                        del gdf
-
-                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
-                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
-                                  f"{tiles_no_data} without data)")
-                        log_memory_usage()
+                    # Force garbage collection in main process every 10 tiles
+                    if tiles_processed % 10 == 0:
+                        gc.collect()
 
                 except Exception as e:
                     logger.error(f"Error processing tile {tile_index}: {str(e)}")
                     import traceback
                     logger.error(traceback.format_exc())
-
-                    # Clean up gdf if it was created before the exception
-                    if gdf is not None:
-                        del gdf
-                        gdf = None
-
-                    # Clean up result if it exists
-                    if 'result' in locals():
-                        del result
 
                     # Remove failed future from dict
                     if future in future_to_tile:
