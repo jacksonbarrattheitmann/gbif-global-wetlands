@@ -7,7 +7,7 @@ Aggregates per-partition species summaries into a single global summary file.
 import argparse
 import gc
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
