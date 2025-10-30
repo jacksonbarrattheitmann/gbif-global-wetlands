@@ -13,6 +13,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
+import xml.etree.ElementTree as ET
 
 import psutil
 from loguru import logger
@@ -151,13 +152,33 @@ def write_file_list(file_paths: Iterable[str], destination: Path) -> None:
             fh.write(f"{path}\n")
 
 
+def _enable_skip_non_contributing_sources(vrt_path: Path) -> None:
+    """Ensure SkipNonContributingSources=true for every band in the VRT."""
+    try:
+        tree = ET.parse(vrt_path)
+        root = tree.getroot()
+        modified = False
+
+        for band in root.findall("VRTRasterBand"):
+            skip_elem = band.find("SkipNonContributingSources")
+            if skip_elem is None:
+                skip_elem = ET.SubElement(band, "SkipNonContributingSources")
+                skip_elem.text = "true"
+                modified = True
+            elif skip_elem.text != "true":
+                skip_elem.text = "true"
+                modified = True
+
+        if modified:
+            tree.write(vrt_path, encoding="UTF-8", xml_declaration=True)
+    except Exception as exc:
+        logger.warning(f"Could not update SkipNonContributingSources in {vrt_path}: {exc}")
+
+
 def build_vrt(file_list_path: Path, vrt_path: Path) -> None:
     """Build a VRT mosaic from a list of wetland tiles."""
     cmd = [
         "gdalbuildvrt",
-        "-config",
-        "GDAL_VRT_SKIP_NON_CONTRIBUTING_SOURCES",
-        "TRUE",
         "-input_file_list",
         str(file_list_path),
         str(vrt_path),
@@ -174,6 +195,8 @@ def build_vrt(file_list_path: Path, vrt_path: Path) -> None:
         ) from exc
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(f"gdalbuildvrt failed with exit code {exc.returncode}") from exc
+
+    _enable_skip_non_contributing_sources(vrt_path)
 
 
 def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) -> None:
