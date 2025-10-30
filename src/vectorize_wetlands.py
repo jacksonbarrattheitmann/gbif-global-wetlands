@@ -72,7 +72,7 @@ def partition_exists(tile_s3_key: str, config: Dict[str, Any]) -> bool:
 
 
 def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
-                   temp_dir: str) -> gpd.GeoDataFrame:
+                   temp_dir: str, tile_index: int, total_tiles: int) -> gpd.GeoDataFrame:
     """
     Vectorize a single wetland tile
 
@@ -80,13 +80,17 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
         tile_s3_key: Full S3 key to the tile file (e.g., "wetlands_data/folder/tile.tif")
         config: Configuration dictionary
         temp_dir: Temporary directory for downloads
+        tile_index: Current tile number (for logging)
+        total_tiles: Total number of tiles (for logging)
 
     Returns:
         GeoDataFrame containing vectorized wetlands
     """
     # Extract just the filename for logging and local storage
     tile_name = Path(tile_s3_key).name
-    logger.info(f"Processing tile: {tile_name} (from {tile_s3_key})")
+    prefix = f"[Tile {tile_index}/{total_tiles}]"
+
+    logger.info(f"{prefix} Processing: {tile_name}")
 
     s3_client = get_s3_client(config['s3']['region'])
     bucket = config['s3']['bucket']
@@ -96,7 +100,9 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
     local_path = Path(temp_dir) / tile_name
 
     try:
-        download_from_s3(bucket, s3_key, str(local_path), s3_client)
+        logger.info(f"{prefix} Downloading from S3...")
+        download_from_s3(bucket, s3_key, str(local_path), s3_client, verbose=False)
+        logger.info(f"{prefix} Download complete")
 
         # Read raster and vectorize
         with rasterio.open(local_path) as src:
@@ -105,7 +111,7 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
             transform = src.transform
             crs = src.crs
 
-            logger.info(f"Tile shape: {data.shape}, CRS: {crs}")
+            logger.info(f"{prefix} Tile shape: {data.shape}, CRS: {crs}")
 
             # Get wetland classes to extract
             wetland_classes = list(config['wetlands']['wetland_classes'].keys())
@@ -113,13 +119,17 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
             # Create mask for wetland pixels only
             mask = np.isin(data, wetland_classes)
 
+            # If no wetland pixels, return None (we don't save empty partitions)
+            # During GBIF processing, points that don't intersect with ANY wetland
+            # geometry will automatically get wetland_class = 0 (non-wetland)
             if not mask.any():
-                logger.warning(f"No wetland pixels found in {tile_name}")
-                return gpd.GeoDataFrame()
+                logger.info(f"{prefix} No wetland pixels found - this is normal for many tiles")
+                return None
 
-            logger.info(f"Found {mask.sum()} wetland pixels in {tile_name}")
+            logger.info(f"{prefix} Found {mask.sum():,} wetland pixels")
 
             # Vectorize using rasterio.features.shapes
+            logger.info(f"{prefix} Vectorizing raster to polygons...")
             shapes_gen = shapes(data, mask=mask, transform=transform)
 
             # Convert to list of (geometry, value) tuples
@@ -130,7 +140,7 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
                 geometries.append(shape(geom))
                 values.append(int(value))
 
-            logger.info(f"Created {len(geometries)} wetland polygons")
+            logger.info(f"{prefix} Created {len(geometries):,} wetland polygons")
 
             # Create GeoDataFrame
             gdf = gpd.GeoDataFrame(
@@ -142,23 +152,23 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
             # Simplify geometries if configured
             simplify_tolerance = config['wetlands']['vectorization'].get('simplify_tolerance', 0)
             if simplify_tolerance > 0:
-                logger.info(f"Simplifying geometries with tolerance {simplify_tolerance}")
+                logger.info(f"{prefix} Simplifying geometries with tolerance {simplify_tolerance}")
                 gdf['geometry'] = gdf['geometry'].simplify(simplify_tolerance)
 
             # Ensure CRS is WGS84 (EPSG:4326)
             if gdf.crs != 'EPSG:4326':
-                logger.info(f"Reprojecting from {gdf.crs} to EPSG:4326")
+                logger.info(f"{prefix} Reprojecting from {gdf.crs} to EPSG:4326")
                 gdf = gdf.to_crs('EPSG:4326')
 
             # Add tile name for tracking
             gdf['tile_name'] = tile_name
 
-            logger.info(f"Successfully vectorized {tile_name}: {len(gdf)} features")
+            logger.info(f"{prefix} Vectorization complete: {len(gdf):,} features")
 
             return gdf
 
     except Exception as e:
-        logger.error(f"Error processing {tile_name}: {str(e)}")
+        logger.error(f"{prefix} Error: {str(e)}")
         raise
 
     finally:
@@ -172,17 +182,17 @@ def vectorize_tile_wrapper(args):
     tile_s3_key, config, temp_dir, tile_index, total_tiles = args
 
     tile_name = Path(tile_s3_key).name
+    prefix = f"[Tile {tile_index}/{total_tiles}]"
 
     # Check if partition already exists
     if partition_exists(tile_s3_key, config):
-        logger.info(f"SKIPPING tile [{tile_index}/{total_tiles}]: {tile_name} - partition already exists")
+        logger.info(f"{prefix} SKIPPED - partition already exists")
         return "SKIPPED"
 
     try:
-        logger.info(f"Processing tile [{tile_index}/{total_tiles}]: {tile_name}")
-        return vectorize_tile(tile_s3_key, config, temp_dir)
+        return vectorize_tile(tile_s3_key, config, temp_dir, tile_index, total_tiles)
     except Exception as e:
-        logger.error(f"Failed to process tile [{tile_index}/{total_tiles}]: {str(e)}")
+        logger.error(f"{prefix} FAILED - {str(e)}")
         return None
 
 
@@ -195,31 +205,38 @@ def save_tile_partition(gdf: gpd.GeoDataFrame,
     Save a single vectorized tile as a partition in S3
 
     Args:
-        gdf: GeoDataFrame containing vectorized wetlands from one tile
+        gdf: GeoDataFrame containing vectorized wetlands from one tile (or None if no wetlands)
         tile_s3_key: Original S3 key of the tile
         config: Configuration dictionary
         tile_index: Current tile number (for logging)
         total_tiles: Total number of tiles (for logging)
 
     Returns:
-        S3 path to saved partition
+        S3 path to saved partition, or None if no data to save
     """
-    if gdf is None or len(gdf) == 0:
-        logger.warning(f"Tile [{tile_index}/{total_tiles}] has no wetland data, skipping save")
+    prefix = f"[Tile {tile_index}/{total_tiles}]"
+
+    # Handle None or empty GeoDataFrame (tiles with no wetlands)
+    if gdf is None:
+        logger.info(f"{prefix} No wetland data - skipping save (this is normal)")
+        return None
+
+    if len(gdf) == 0:
+        logger.warning(f"{prefix} Empty GeoDataFrame - skipping save")
         return None
 
     tile_name = Path(tile_s3_key).name
     # Remove .tif extension and use as partition name
     partition_name = Path(tile_name).stem
 
-    logger.info(f"Saving tile [{tile_index}/{total_tiles}] ({tile_name}): {len(gdf)} features")
+    logger.info(f"{prefix} Saving {len(gdf):,} features to S3...")
 
     # Optimize geometries if configured
     if config['performance'].get('optimize_vector_geometries', True):
         # Remove invalid geometries
         invalid_mask = ~gdf.geometry.is_valid
         if invalid_mask.any():
-            logger.warning(f"Tile [{tile_index}/{total_tiles}]: Found {invalid_mask.sum()} invalid geometries, fixing")
+            logger.warning(f"{prefix} Found {invalid_mask.sum()} invalid geometries, fixing")
             gdf.loc[invalid_mask, 'geometry'] = gdf.loc[invalid_mask, 'geometry'].buffer(0)
 
         # Remove empty geometries
@@ -230,6 +247,7 @@ def save_tile_partition(gdf: gpd.GeoDataFrame,
         temp_path = tmp.name
 
     try:
+        logger.info(f"{prefix} Writing to local parquet...")
         gdf.to_parquet(temp_path)
 
         # Upload to S3 in partitioned structure
@@ -237,11 +255,12 @@ def save_tile_partition(gdf: gpd.GeoDataFrame,
         # Save to wetlands_data/vectors/wetlands_partitioned/tile_name.parquet
         s3_key = f"{config['s3']['wetland_vectors']}wetlands_partitioned/{partition_name}.parquet"
 
+        logger.info(f"{prefix} Uploading to S3...")
         s3_client = get_s3_client(config['s3']['region'])
-        upload_to_s3(temp_path, bucket, s3_key, s3_client)
+        upload_to_s3(temp_path, bucket, s3_key, s3_client, verbose=False)
 
         s3_path = build_s3_path(bucket, s3_key)
-        logger.info(f"Saved tile [{tile_index}/{total_tiles}] to {s3_path}")
+        logger.info(f"{prefix} Save complete: {s3_path}")
 
         return s3_path
 
@@ -312,7 +331,7 @@ def main(config_path: str = "config.yaml"):
                 try:
                     result = future.result()
 
-                    # Handle skipped tiles
+                    # Handle skipped tiles (partition already exists)
                     if result == "SKIPPED":
                         tiles_skipped += 1
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
@@ -321,10 +340,20 @@ def main(config_path: str = "config.yaml"):
                         log_memory_usage()
                         continue
 
+                    # Handle tiles with no wetland data (result is None)
+                    if result is None:
+                        tiles_no_data += 1
+                        logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
+                                  f"({tiles_skipped} skipped, {tiles_with_data} with data, "
+                                  f"{tiles_no_data} without data)")
+                        log_memory_usage()
+                        continue
+
+                    # Handle tiles with wetland data (result is GeoDataFrame)
                     gdf = result
 
-                    # Save immediately if data exists
-                    if gdf is not None and len(gdf) > 0:
+                    # Double-check we have data (defensive programming)
+                    if len(gdf) > 0:
                         tiles_with_data += 1
                         total_features += len(gdf)
 
@@ -343,7 +372,9 @@ def main(config_path: str = "config.yaml"):
                                   f"{tiles_no_data} without data, {total_features} features)")
                         log_memory_usage()
                     else:
+                        # Empty GeoDataFrame (shouldn't happen with our logic, but handle it)
                         tiles_no_data += 1
+                        logger.warning(f"Tile returned empty GeoDataFrame instead of None")
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
@@ -351,6 +382,8 @@ def main(config_path: str = "config.yaml"):
 
                 except Exception as e:
                     logger.error(f"Error processing tile {tile_index}: {str(e)}")
+                    import traceback
+                    logger.error(traceback.format_exc())
 
         logger.info("=" * 80)
         logger.info("VECTORIZATION COMPLETE")

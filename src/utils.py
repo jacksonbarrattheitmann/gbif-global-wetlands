@@ -123,7 +123,7 @@ def list_s3_files(bucket: str, prefix: str, suffix: str = "",
 
 
 def upload_to_s3(local_path: str, bucket: str, s3_key: str,
-                 s3_client=None) -> None:
+                 s3_client=None, verbose: bool = True) -> None:
     """
     Upload file to S3
 
@@ -132,17 +132,20 @@ def upload_to_s3(local_path: str, bucket: str, s3_key: str,
         bucket: S3 bucket name
         s3_key: S3 key (path in bucket)
         s3_client: boto3 S3 client (optional)
+        verbose: Log upload messages (default True)
     """
     if s3_client is None:
         s3_client = get_s3_client()
 
-    logger.info(f"Uploading {local_path} to s3://{bucket}/{s3_key}")
+    if verbose:
+        logger.info(f"Uploading {local_path} to s3://{bucket}/{s3_key}")
     s3_client.upload_file(local_path, bucket, s3_key)
-    logger.info("Upload complete")
+    if verbose:
+        logger.info("Upload complete")
 
 
 def download_from_s3(bucket: str, s3_key: str, local_path: str,
-                     s3_client=None) -> None:
+                     s3_client=None, verbose: bool = True) -> None:
     """
     Download file from S3
 
@@ -151,14 +154,17 @@ def download_from_s3(bucket: str, s3_key: str, local_path: str,
         s3_key: S3 key (path in bucket)
         local_path: Local file path to save to
         s3_client: boto3 S3 client (optional)
+        verbose: Log download messages (default True)
     """
     if s3_client is None:
         s3_client = get_s3_client()
 
-    logger.info(f"Downloading s3://{bucket}/{s3_key} to {local_path}")
+    if verbose:
+        logger.info(f"Downloading s3://{bucket}/{s3_key} to {local_path}")
     Path(local_path).parent.mkdir(parents=True, exist_ok=True)
     s3_client.download_file(bucket, s3_key, local_path)
-    logger.info("Download complete")
+    if verbose:
+        logger.info("Download complete")
 
 
 def get_wetland_tile_list(config: Dict[str, Any], s3_client=None) -> List[str]:
