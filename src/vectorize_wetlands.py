@@ -124,6 +124,9 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
             # geometry will automatically get wetland_class = 0 (non-wetland)
             if not mask.any():
                 logger.info(f"{prefix} No wetland pixels found - this is normal for many tiles")
+                # Clean up large arrays before returning
+                del data
+                del mask
                 return None
 
             logger.info(f"{prefix} Found {mask.sum():,} wetland pixels")
@@ -148,6 +151,12 @@ def vectorize_tile(tile_s3_key: str, config: Dict[str, Any],
                 geometry=geometries,
                 crs=crs
             )
+
+            # Clean up large intermediate data structures
+            del data
+            del mask
+            del geometries
+            del values
 
             # Simplify geometries if configured
             simplify_tolerance = config['wetlands']['vectorization'].get('simplify_tolerance', 0)
@@ -340,9 +349,13 @@ def main(config_path: str = "config.yaml"):
                 try:
                     result = future.result()
 
+                    # Remove completed future from dict to free memory immediately
+                    del future_to_tile[future]
+
                     # Handle skipped tiles (partition already exists)
                     if isinstance(result, str) and result == "SKIPPED":
                         tiles_skipped += 1
+                        del result  # Clean up immediately
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
@@ -352,6 +365,7 @@ def main(config_path: str = "config.yaml"):
                     # Handle tiles with no wetland data (result is None)
                     if result is None:
                         tiles_no_data += 1
+                        del result  # Clean up immediately
                         logger.info(f"Progress: {tiles_processed}/{total_tiles} tiles processed "
                                   f"({tiles_skipped} skipped, {tiles_with_data} with data, "
                                   f"{tiles_no_data} without data)")
@@ -360,6 +374,7 @@ def main(config_path: str = "config.yaml"):
 
                     # Handle tiles with wetland data (result is GeoDataFrame)
                     gdf = result
+                    del result  # Transfer ownership to gdf, clean up result variable
 
                     # Double-check we have data (defensive programming)
                     if len(gdf) > 0:
@@ -402,6 +417,14 @@ def main(config_path: str = "config.yaml"):
                     if gdf is not None:
                         del gdf
                         gdf = None
+
+                    # Clean up result if it exists
+                    if 'result' in locals():
+                        del result
+
+                    # Remove failed future from dict
+                    if future in future_to_tile:
+                        del future_to_tile[future]
 
         logger.info("=" * 80)
         logger.info("VECTORIZATION COMPLETE")
