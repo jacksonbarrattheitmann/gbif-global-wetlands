@@ -85,23 +85,39 @@ def load_wetland_vectors(config: Dict[str, Any]) -> gpd.GeoDataFrame:
     bucket = config['s3']['bucket']
     # Updated to read from partitioned directory
     vector_dir = f"{config['s3']['wetland_vectors']}wetlands_partitioned/"
-    s3_path = build_s3_path(bucket, vector_dir)
 
-    logger.info(f"Loading wetland vectors from partitioned directory: {s3_path}")
+    logger.info(f"Loading wetland vectors from partitioned directory: s3://{bucket}/{vector_dir}")
 
     # Use s3fs to read from S3
     fs = get_s3_filesystem(config['s3']['region'])
 
     try:
         # List all parquet files in the directory
-        s3_key_pattern = f"{bucket}/{vector_dir}*.parquet"
-        logger.info(f"Reading geoparquet files from: {s3_key_pattern}")
+        logger.info(f"Listing parquet files in directory...")
 
-        # Read all partitions - geopandas will automatically read all parquet files in directory
-        # Note: When reading a directory, do not specify engine parameter (geopandas handles this)
-        gdf = gpd.read_parquet(s3_path, filesystem=fs)
+        # Get list of all parquet files
+        s3_client = get_s3_client(config['s3']['region'])
+        from utils import list_s3_files
+        parquet_files = list_s3_files(bucket, vector_dir, suffix='.parquet', s3_client=s3_client)
 
-        logger.info(f"Loaded {len(gdf):,} wetland features from partitioned dataset")
+        logger.info(f"Found {len(parquet_files)} parquet files")
+
+        if not parquet_files:
+            raise ValueError(f"No parquet files found in s3://{bucket}/{vector_dir}")
+
+        # Read all parquet files and concatenate
+        gdfs = []
+        for i, parquet_file in enumerate(parquet_files, 1):
+            s3_path = f"s3://{bucket}/{parquet_file}"
+            logger.info(f"Reading partition {i}/{len(parquet_files)}: {parquet_file}")
+            gdf_part = gpd.read_parquet(s3_path, filesystem=fs)
+            gdfs.append(gdf_part)
+
+        # Concatenate all partitions
+        logger.info("Concatenating all partitions...")
+        gdf = gpd.GeoDataFrame(pd.concat(gdfs, ignore_index=True))
+
+        logger.info(f"Loaded {len(gdf):,} wetland features from {len(parquet_files)} partitions")
         logger.info(f"Wetland CRS: {gdf.crs}")
 
         # Ensure CRS is WGS84
