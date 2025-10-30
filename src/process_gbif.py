@@ -18,10 +18,12 @@ import os
 import boto3
 from botocore import UNSIGNED
 from botocore.config import Config
+import tempfile
+import gc
 
 from utils import (
     load_config, setup_logging, get_s3_client, list_s3_files,
-    build_s3_path, get_s3_filesystem
+    build_s3_path, get_s3_filesystem, upload_to_s3
 )
 
 
@@ -384,6 +386,8 @@ def process_gbif_partitions(config: Dict[str, Any],
             if len(df_filtered) == 0:
                 partitions_no_data += 1
                 partitions_processed += 1
+                del df_filtered
+                gc.collect()
                 logger.info(f"{prefix} No data after filtering")
                 log_memory_usage(prefix)
                 continue
@@ -410,24 +414,35 @@ def process_gbif_partitions(config: Dict[str, Any],
             logger.info(f"{prefix} Processed {len(df_result):,} records, "
                        f"{partition_wetland_count:,} in wetlands")
 
-            # Save partition output
+            # Save partition output via temp file (memory efficient)
             output_key = f"{output_dir}partition_{partition_num:04d}.parquet"
             output_s3_path = build_s3_path(output_bucket, output_key)
 
-            logger.info(f"{prefix} Saving to S3...")
-            df_result.to_parquet(
-                output_s3_path,
-                engine='pyarrow',
-                compression=config['outputs'].get('compression', 'snappy'),
-                storage_options={'anon': False}
-            )
+            with tempfile.NamedTemporaryFile(suffix='.parquet', delete=False) as tmp:
+                temp_path = tmp.name
+
+            try:
+                logger.info(f"{prefix} Writing to local parquet...")
+                df_result.to_parquet(temp_path)
+
+                logger.info(f"{prefix} Uploading to S3...")
+                s3_client = get_s3_client(config['s3']['region'])
+                upload_to_s3(temp_path, output_bucket, output_key, s3_client, verbose=False)
+
+                logger.info(f"{prefix} Complete! Saved to {output_s3_path}")
+
+            finally:
+                # Clean up temp file
+                Path(temp_path).unlink(missing_ok=True)
 
             # Clear result from memory
             del df_result
 
+            # Force garbage collection to free memory immediately
+            gc.collect()
+
             partitions_processed += 1
 
-            logger.info(f"{prefix} Complete! Saved to {output_s3_path}")
             logger.info(f"Progress: {partitions_processed}/{total_partitions} partitions "
                        f"({partitions_skipped} skipped, {partitions_no_data} no data, "
                        f"{total_records:,} total records, {total_wetland_records:,} in wetlands)")
@@ -437,6 +452,20 @@ def process_gbif_partitions(config: Dict[str, Any],
             logger.error(f"{prefix} ERROR: {str(e)}")
             import traceback
             logger.error(traceback.format_exc())
+
+            # Clean up any data that might be in memory
+            if 'df' in locals():
+                del df
+            if 'df_filtered' in locals():
+                del df_filtered
+            if 'gdf' in locals():
+                del gdf
+            if 'df_result' in locals():
+                del df_result
+
+            # Force garbage collection after error
+            gc.collect()
+
             # Continue with next partition rather than failing entirely
             continue
 
