@@ -31,6 +31,9 @@ RUN apt-get update && apt-get install -y \
 # Upgrade pip
 RUN pip3 install --upgrade pip
 
+# Upgrade numexpr and bottleneck to fix version warnings
+RUN pip3 install --upgrade numexpr>=2.8.4 bottleneck>=1.3.6
+
 # Copy requirements file
 COPY requirements.txt .
 

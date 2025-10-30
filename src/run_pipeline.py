@@ -61,7 +61,8 @@ def run_pipeline(config_path: str = "config.yaml",
             logger.info(f"  Tile folders to process: {len(tile_folders)} ({', '.join(tile_folders)})")
 
         logger.info(f"  Output format: {config['outputs']['format']}")
-        logger.info(f"  Parallel workers: {config['processing']['parallel_workers']}")
+        logger.info(f"  Vectorization workers: {config['processing']['vectorization']['parallel_workers']}")
+        logger.info(f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}")
 
         # Step 1: Vectorize wetland tiles
         if not skip_vectorization:
