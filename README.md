@@ -318,8 +318,11 @@ processing:
     rebuild: false         # Set true to force COG rebuild
 
   gbif_processing:
+    parallel_workers: 6    # Number of GBIF partitions processed in parallel
     skip_existing: true    # Skip partitions already summarised
     max_partitions: null   # Optional cap for test runs
+    start_method: "fork"   # Multiprocessing start method (Linux: fork, macOS: spawn)
+    max_tasks_per_worker: null  # Optional respawn cadence (maxtasksperchild)
 
   aggregation:
     chunk_size: 250        # Number of partition summaries to load per batch
@@ -342,7 +345,8 @@ The pipeline uses **three processing stages**:
 **2. GBIF Partition Sampling**
 - Memory bound (~6-8 GB using default 50k sampling chunks)
 - Increase/decrease `gbif.sampling.chunk_size` to trade RAM vs throughput
-- Optional concurrency achievable by running multiple instances (partition ranges) if needed
+- Uses a multiprocessing pool controlled by `processing.gbif_processing.parallel_workers`; pick a value that fits aggregate RAM (≈ partition_ram × workers)
+- The pool start method defaults to `spawn` for portability—set `processing.gbif_processing.start_method` to `fork` on Linux for faster worker start-up
 
 **3. Global Aggregation**
 - Memory bound (~8 GB per 250-partition batch)
