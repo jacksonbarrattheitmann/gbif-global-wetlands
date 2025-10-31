@@ -213,10 +213,10 @@ __marimo__/
 pipeline.log
 *.tif
 *.tiff
-/data/
-/wetlands_data/
-/outputs/
-/intermediate/
+data/
+wetlands_data/
+outputs/*.csv
+intermediate/
 temp/
 checkpoint_*.parquet
 
