@@ -113,6 +113,8 @@ processing:
     parallel_workers: 6    # Number of GBIF partitions to process concurrently
     skip_existing: false    # Skip GBIF summaries that already exist
     max_partitions: 6   # Optional cap for testing
+    start_method: "fork"   # Multiprocessing start method (spawn/fork/forkserver, platform-dependent)
+    max_tasks_per_worker: null  # Optional limit of tasks per worker before respawn
 
   aggregation:
     chunk_size: 250        # Number of partition summaries to load at once when aggregating

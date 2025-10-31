@@ -11,9 +11,9 @@ import atexit
 import gc
 import os
 import sys
+import multiprocessing as mp
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
-from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
@@ -170,6 +170,11 @@ def _initialize_worker(
     _worker_state['ecoregion_dataset'] = rasterio.open(ecoregion_cog_path)
 
     atexit.register(_close_worker_resources)
+    start_method = mp.get_start_method(allow_none=True)
+    logger.info(
+        f"[Worker init] PID {os.getpid()} using start method '{start_method}' "
+        f"for {total_partitions} partitions"
+    )
 
 
 def get_gbif_partition_files(config: Dict[str, Any]) -> List[str]:
@@ -376,7 +381,7 @@ def _process_partition_worker(args: Tuple[int, str]) -> Tuple[bool, bool]:
 
     prefix = f"[Partition {idx}/{state['total_partitions']}]"
     s3_path = f"s3://{state['gbif_bucket']}/{partition_key}"
-    logger.info(f"{prefix} Reading GBIF partition from {s3_path}")
+    logger.info(f"{prefix} Reading GBIF partition from {s3_path} (PID {os.getpid()})")
 
     df = pd.read_parquet(
         s3_path,
@@ -472,6 +477,13 @@ def process_partitions(config: Dict[str, Any]) -> None:
     parallel_workers = max(1, int(config['processing']['gbif_processing'].get('parallel_workers', 1)))
     total_partitions = len(partitions)
 
+    logger.info(
+        "Process pool configuration: "
+        f"requested_workers={parallel_workers}, "
+        f"available_cpu={os.cpu_count()}, "
+        f"start_method='{mp.get_start_method(allow_none=True)}'"
+    )
+
     tasks: List[Tuple[int, str]] = []
     for idx, partition_key in enumerate(partitions, start=1):
         prefix = f"[Partition {idx}/{total_partitions}]"
@@ -494,16 +506,34 @@ def process_partitions(config: Dict[str, Any]) -> None:
         )
 
         max_workers = min(parallel_workers, len(tasks))
+        start_method_cfg = config['processing']['gbif_processing'].get('start_method')
+        try:
+            ctx = mp.get_context(start_method_cfg) if start_method_cfg else mp.get_context()
+        except ValueError:
+            logger.warning(
+                f"Invalid start method '{start_method_cfg}'. Falling back to default context."
+            )
+            ctx = mp.get_context()
 
-        with ProcessPoolExecutor(
-            max_workers=max_workers,
+        start_method_effective = ctx.get_start_method()
+        logger.info(
+            "Launching process pool: "
+            f"tasks={len(tasks)}, max_workers={max_workers}, "
+            f"start_method='{start_method_effective}'"
+        )
+
+        max_tasks_per_worker = config['processing']['gbif_processing'].get('max_tasks_per_worker')
+        pool_kwargs: Dict[str, Any] = {}
+        if max_tasks_per_worker:
+            pool_kwargs['maxtasksperchild'] = int(max_tasks_per_worker)
+
+        with ctx.Pool(
+            processes=max_workers,
             initializer=_initialize_worker,
             initargs=init_args,
-        ) as executor:
-            futures = [executor.submit(_process_partition_worker, task) for task in tasks]
-
-            for future in as_completed(futures):
-                processed, empty = future.result()
+            **pool_kwargs,
+        ) as pool:
+            for processed, empty in pool.imap_unordered(_process_partition_worker, tasks):
                 if processed:
                     total_processed += 1
                 if empty:
