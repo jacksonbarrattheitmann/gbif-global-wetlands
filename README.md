@@ -537,6 +537,7 @@ docker stats gbif-pipeline
 ### Common Issues
 
 **Out of Memory Errors**:
+- Expect a baseline memory footprint of ~5% of total system RAM for each worker because GDAL allocates its per-process cache (GDAL_CACHEMAX) to 5% of physical memory by default when the rasters are opened.
 - Reduce `gbif.sampling.chunk_size` (e.g. 25000) or `processing.aggregation.chunk_size`
 - Scale up to a larger memory instance if chunk tuning is insufficient
 - Logs include memory snapshots per stage; check which partition/step triggered the issue
