@@ -110,7 +110,7 @@ processing:
     rebuild: false         # Rebuild COG even if files already exist
 
   gbif_processing:
-    parallel_workers: 20    # Number of GBIF partitions to process concurrently
+    parallel_workers: 14    # Number of GBIF partitions to process concurrently
     skip_existing: false    # Skip GBIF summaries that already exist
     max_partitions: null   # Optional cap for testing
     start_method: "fork"   # Multiprocessing start method (spawn/fork/forkserver, platform-dependent)
