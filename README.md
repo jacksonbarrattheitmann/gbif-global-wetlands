@@ -50,7 +50,7 @@ gbif-global-wetlands/
 ### Step 1: Wetland COG Preparation
 - Lists wetland tiles under `wetlands_data/` in the project bucket
 - Downloads tiles to local cache (configurable concurrency, skip-existing support)
-- Uses `gdalbuildvrt` + `gdal_translate -of COG` to build a single Cloud Optimized GeoTIFF
+- Uses `gdalbuildvrt` + `gdal_translate -of COG` to build a single Cloud Optimized GeoTIFF (control GDAL cache via `performance.wetlands_cog_translate_cache_gb`)
 - Uploads the COG to `s3://csdr-gbif-global-wetlands/wetlands_data/cog/`
 
 **Output**: `s3://csdr-gbif-global-wetlands/wetlands_data/cog/wetlands_global_cog.tif`

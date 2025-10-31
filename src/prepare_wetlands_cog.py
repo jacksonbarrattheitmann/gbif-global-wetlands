@@ -225,11 +225,33 @@ def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) 
 
     cmd.extend([str(vrt_path), str(cog_path)])
 
+    env = os.environ.copy()
+    performance_cfg = config.get('performance', {})
+    translate_cache_gb = performance_cfg.get('wetlands_cog_translate_cache_gb')
+    if translate_cache_gb is not None:
+        try:
+            cache_mb = int(float(translate_cache_gb) * 1024)
+            if cache_mb > 0:
+                env['GDAL_CACHEMAX'] = str(cache_mb)
+                logger.info(
+                    f"Setting GDAL_CACHEMAX={cache_mb} MB for gdal_translate"
+                )
+            else:
+                logger.warning(
+                    "Configured wetlands_cog_translate_cache_gb is non-positive. "
+                    "Leaving GDAL cache at default for gdal_translate."
+                )
+        except (TypeError, ValueError):
+            logger.warning(
+                "Invalid wetlands_cog_translate_cache_gb value provided. "
+                "Leaving GDAL cache at default for gdal_translate."
+            )
+
     logger.info("Translating VRT into Cloud Optimized GeoTIFF")
     logger.debug(f"Running command: {' '.join(cmd)}")
 
     try:
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, env=env)
     except FileNotFoundError as exc:
         raise RuntimeError(
             "gdal_translate command not found. Please ensure GDAL utilities are installed "

@@ -154,6 +154,25 @@ def _initialize_worker(
         colorize=log_config.get('colorize', True),
     )
 
+    performance_cfg = config.get('performance', {})
+    cache_gb = performance_cfg.get('raster_cache_max_gb')
+    if cache_gb is not None:
+        try:
+            cache_mb = int(float(cache_gb) * 1024)
+            if cache_mb > 0:
+                os.environ['GDAL_CACHEMAX'] = str(cache_mb)
+                logger.info(f"[Worker init] GDAL_CACHEMAX set to {cache_mb} MB")
+            else:
+                logger.warning(
+                    "[Worker init] raster_cache_max_gb is non-positive. "
+                    "Leaving GDAL cache at default."
+                )
+        except (TypeError, ValueError):
+            logger.warning(
+                f"[Worker init] Invalid raster_cache_max_gb value '{cache_gb}'. "
+                "Leaving GDAL cache at default."
+            )
+
     _worker_state = {
         'config': config,
         'combined_bounds': combined_bounds,

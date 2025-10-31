@@ -110,7 +110,7 @@ processing:
     rebuild: false         # Rebuild COG even if files already exist
 
   gbif_processing:
-    parallel_workers: 16    # Number of GBIF partitions to process concurrently
+    parallel_workers: 28    # Number of GBIF partitions to process concurrently
     skip_existing: true    # Skip GBIF summaries that already exist
     max_partitions: null   # Optional cap for testing
     start_method: "fork"   # Multiprocessing start method (spawn/fork/forkserver, platform-dependent)
@@ -136,8 +136,8 @@ logging:
 
 # Performance tuning and memory guidance
 performance:
-  raster_read_threads: 4
-  raster_cache_max_gb: 4
+  raster_cache_max_gb: 16      # Per-worker GDAL cache size in GB; controls GDAL_CACHEMAX
+  wetlands_cog_translate_cache_gb: 265  # GDAL cache size in GB when running gdal_translate for the wetlands COG
   gbif_summary_dtype: "int64"
   notes:
     wetlands_stage_peak_gb: 12   # Estimated peak memory (GB) when staging wetlands
