@@ -7,12 +7,13 @@ species summaries.
 """
 
 import argparse
+import atexit
 import gc
 import os
-from contextlib import ExitStack
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
@@ -107,6 +108,68 @@ def ensure_local_ecoregion_cog(config: Dict[str, Any]) -> Path:
     logger.info(f"Downloading ecoregion COG from s3://{bucket}/{s3_key}")
     download_from_s3(bucket, s3_key, str(cog_path), s3_client=s3_client)
     return cog_path
+
+
+_worker_state: Dict[str, Any] = {}
+
+
+def _close_worker_resources() -> None:
+    """Close raster datasets opened for a worker process."""
+    global _worker_state
+    for key in ("wetland_dataset", "ecoregion_dataset"):
+        dataset = _worker_state.get(key)
+        if dataset is not None:
+            try:
+                dataset.close()
+            except Exception:
+                pass
+    _worker_state.clear()
+
+
+def _initialize_worker(
+    config: Dict[str, Any],
+    combined_bounds: Tuple[float, float, float, float],
+    wetland_classes: List[int],
+    cog_path: str,
+    ecoregion_cog_path: str,
+    total_partitions: int,
+) -> None:
+    """
+    Initializer for worker processes to set up shared state and open datasets once.
+    """
+    global _worker_state
+
+    log_config = config.get('logging', {})
+    log_format = log_config.get(
+        'format',
+        "{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}",
+    )
+    log_level = log_config.get('level', 'INFO')
+
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        format=log_format,
+        level=log_level,
+        colorize=log_config.get('colorize', True),
+    )
+
+    _worker_state = {
+        'config': config,
+        'combined_bounds': combined_bounds,
+        'wetland_classes': wetland_classes,
+        'chunk_size': int(config['gbif']['sampling']['chunk_size']),
+        'wetland_fallback': int(config['gbif']['sampling'].get('fallback_class', 0)),
+        'ecoregion_fallback': int(config['ecoregion'].get('fallback_value', -1)),
+        'columns': config['gbif']['columns'],
+        'gbif_bucket': config['gbif']['bucket'],
+        'total_partitions': total_partitions,
+    }
+
+    _worker_state['wetland_dataset'] = rasterio.open(cog_path)
+    _worker_state['ecoregion_dataset'] = rasterio.open(ecoregion_cog_path)
+
+    atexit.register(_close_worker_resources)
 
 
 def get_gbif_partition_files(config: Dict[str, Any]) -> List[str]:
@@ -302,6 +365,72 @@ def partition_summary_exists(partition_idx: int, config: Dict[str, Any]) -> bool
     return s3_object_exists(config['s3']['bucket'], s3_key, get_s3_client(config['s3']['region']))
 
 
+def _process_partition_worker(args: Tuple[int, str]) -> Tuple[bool, bool]:
+    """
+    Worker entry point to process a single GBIF partition.
+    Returns tuple (processed, empty_after_filter).
+    """
+    idx, partition_key = args
+    state = _worker_state
+    config = state['config']
+
+    prefix = f"[Partition {idx}/{state['total_partitions']}]"
+    s3_path = f"s3://{state['gbif_bucket']}/{partition_key}"
+    logger.info(f"{prefix} Reading GBIF partition from {s3_path}")
+
+    df = pd.read_parquet(
+        s3_path,
+        columns=state['columns'],
+        engine='pyarrow',
+        storage_options={'anon': True},
+    )
+
+    logger.info(f"{prefix} Loaded {len(df):,} rows before filtering.")
+    df = filter_gbif_partition(df, config, state['combined_bounds'])
+
+    if df.empty:
+        logger.info(f"{prefix} No records after filtering. Skipping.")
+        del df
+        gc.collect()
+        return False, True
+
+    logger.info(f"{prefix} {len(df):,} rows after applying filters.")
+
+    wetland_values = sample_raster(
+        state['wetland_dataset'],
+        df,
+        state['chunk_size'],
+        state['wetland_fallback'],
+    )
+    ecoregion_values = sample_raster(
+        state['ecoregion_dataset'],
+        df,
+        state['chunk_size'],
+        state['ecoregion_fallback'],
+    )
+
+    df = df.assign(
+        wetland_class=wetland_values,
+        ecoregion=ecoregion_values.astype(np.int32),
+    )
+
+    summary_df = summarise_species(df, state['wetland_classes'])
+    local_path, s3_path_summary = save_partition_summary(summary_df, idx, config)
+
+    logger.info(
+        f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows) "
+        f"and uploaded to {s3_path_summary}"
+    )
+
+    log_memory_usage(prefix)
+
+    del df
+    del summary_df
+    gc.collect()
+
+    return True, False
+
+
 def process_partitions(config: Dict[str, Any]) -> None:
     """
     Process each GBIF partition: filter, sample, summarise, and persist results.
@@ -314,12 +443,7 @@ def process_partitions(config: Dict[str, Any]) -> None:
         logger.warning("No GBIF partitions found to process.")
         return
 
-    columns = config['gbif']['columns']
-    gbif_bucket = config['gbif']['bucket']
     skip_existing = config['processing']['gbif_processing'].get('skip_existing', True)
-    chunk_size = config['gbif']['sampling']['chunk_size']
-    wetland_fallback = config['gbif']['sampling'].get('fallback_class', 0)
-    ecoregion_fallback = config['ecoregion'].get('fallback_value', -1)
 
     total_processed = 0
     total_skipped = 0
@@ -346,80 +470,44 @@ def process_partitions(config: Dict[str, Any]) -> None:
     )
 
     parallel_workers = max(1, int(config['processing']['gbif_processing'].get('parallel_workers', 1)))
-
     total_partitions = len(partitions)
 
-    def process_partition_task(idx: int, partition_key: str) -> Tuple[bool, bool]:
+    tasks: List[Tuple[int, str]] = []
+    for idx, partition_key in enumerate(partitions, start=1):
         prefix = f"[Partition {idx}/{total_partitions}]"
-        s3_path = f"s3://{gbif_bucket}/{partition_key}"
-        logger.info(f"{prefix} Reading GBIF partition from {s3_path}")
+        if skip_existing and partition_summary_exists(idx, config):
+            total_skipped += 1
+            logger.info(f"{prefix} Summary exists. Skipping.")
+            continue
+        tasks.append((idx, partition_key))
 
-        df = pd.read_parquet(
-            s3_path,
-            columns=columns,
-            engine='pyarrow',
-            storage_options={'anon': True},
+    if not tasks:
+        logger.info("All partitions skipped (existing summaries). Nothing to process.")
+    else:
+        init_args = (
+            config,
+            combined_bounds,
+            wetland_classes,
+            str(cog_path),
+            str(ecoregion_cog_path),
+            total_partitions,
         )
 
-        logger.info(f"{prefix} Loaded {len(df):,} rows before filtering.")
-        df = filter_gbif_partition(df, config, combined_bounds)
+        max_workers = min(parallel_workers, len(tasks))
 
-        if df.empty:
-            logger.info(f"{prefix} No records after filtering. Skipping.")
-            del df
-            gc.collect()
-            return False, True
+        with ProcessPoolExecutor(
+            max_workers=max_workers,
+            initializer=_initialize_worker,
+            initargs=init_args,
+        ) as executor:
+            futures = [executor.submit(_process_partition_worker, task) for task in tasks]
 
-        logger.info(f"{prefix} {len(df):,} rows after applying filters.")
-
-        with ExitStack() as stack:
-            wetland_ds = stack.enter_context(rasterio.open(cog_path))
-            ecoregion_ds = stack.enter_context(rasterio.open(ecoregion_cog_path))
-
-            wetland_values = sample_raster(wetland_ds, df, chunk_size, wetland_fallback)
-            ecoregion_values = sample_raster(ecoregion_ds, df, chunk_size, ecoregion_fallback)
-
-        df = df.assign(
-            wetland_class=wetland_values,
-            ecoregion=ecoregion_values.astype(np.int32),
-        )
-
-        summary_df = summarise_species(df, wetland_classes)
-        local_path, s3_path_summary = save_partition_summary(summary_df, idx, config)
-
-        logger.info(
-            f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows) "
-            f"and uploaded to {s3_path_summary}"
-        )
-
-        log_memory_usage(prefix)
-
-        del df
-        del summary_df
-        gc.collect()
-
-        return True, False
-
-    futures = []
-
-    with ThreadPoolExecutor(max_workers=parallel_workers) as executor:
-        for idx, partition_key in enumerate(partitions, start=1):
-            prefix = f"[Partition {idx}/{total_partitions}]"
-
-            if skip_existing and partition_summary_exists(idx, config):
-                total_skipped += 1
-                logger.info(f"{prefix} Summary exists. Skipping.")
-                continue
-
-            future = executor.submit(process_partition_task, idx, partition_key)
-            futures.append(future)
-
-        for future in as_completed(futures):
-            processed, empty = future.result()
-            if processed:
-                total_processed += 1
-            if empty:
-                total_empty += 1
+            for future in as_completed(futures):
+                processed, empty = future.result()
+                if processed:
+                    total_processed += 1
+                if empty:
+                    total_empty += 1
 
     logger.info("=" * 80)
     logger.info("GBIF PARTITION PROCESSING COMPLETE")
