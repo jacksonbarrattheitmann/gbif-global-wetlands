@@ -25,15 +25,9 @@ import boto3
 from loguru import logger
 
 from utils import (
-    build_s3_path,
-    download_from_s3,
     ensure_directory,
-    get_s3_client,
-    get_ecoregion_s3_key,
     load_config,
-    s3_object_exists,
     setup_logging,
-    upload_to_s3,
     validate_config,
 )
 
@@ -59,34 +53,21 @@ def log_memory_usage(prefix: str = "") -> None:
 
 def ensure_local_cog(config: Dict[str, Any]) -> Path:
     """
-    Ensure the wetlands COG is available locally. If missing, download from S3.
+    Ensure the wetlands COG is available locally.
     """
     cog_path = Path(config['local_storage']['wetlands_cog_path'])
     if cog_path.exists():
         return cog_path
 
-    bucket = config['s3']['bucket']
-    prefix = config['s3']['wetland_cog']
-    if not prefix.endswith('/'):
-        prefix = f"{prefix}/"
-    filename = config['wetlands']['cog']['filename']
-    s3_key = f"{prefix}{filename}"
-
-    s3_client = get_s3_client(config['s3']['region'])
-    if not s3_object_exists(bucket, s3_key, s3_client=s3_client):
-        raise FileNotFoundError(
-            f"Wetlands COG not found locally ({cog_path}) or on S3 (s3://{bucket}/{s3_key}). "
-            "Run prepare_wetlands_cog.py first."
-        )
-
-    logger.info(f"Downloading wetlands COG from s3://{bucket}/{s3_key}")
-    download_from_s3(bucket, s3_key, str(cog_path), s3_client=s3_client)
-    return cog_path
+    raise FileNotFoundError(
+        f"Wetlands COG not found at {cog_path}. "
+        "Sync the data directory or run prepare_wetlands_cog.py first."
+    )
 
 
 def ensure_local_ecoregion_cog(config: Dict[str, Any]) -> Path:
     """
-    Ensure the ecoregion COG is available locally. If missing, download from S3.
+    Ensure the ecoregion COG is available locally.
     """
     eco_config = config.get('ecoregion', {})
     if not eco_config.get('enabled', True):
@@ -96,18 +77,10 @@ def ensure_local_ecoregion_cog(config: Dict[str, Any]) -> Path:
     if cog_path.exists():
         return cog_path
 
-    bucket = config['s3']['bucket']
-    s3_key = get_ecoregion_s3_key(config)
-
-    s3_client = get_s3_client(config['s3']['region'])
-    if not s3_object_exists(bucket, s3_key, s3_client=s3_client):
-        raise FileNotFoundError(
-            f"Ecoregion COG not found locally ({cog_path}) or on S3 (s3://{bucket}/{s3_key})."
-        )
-
-    logger.info(f"Downloading ecoregion COG from s3://{bucket}/{s3_key}")
-    download_from_s3(bucket, s3_key, str(cog_path), s3_client=s3_client)
-    return cog_path
+    raise FileNotFoundError(
+        f"Ecoregion COG not found at {cog_path}. "
+        "Sync the data directory before running the pipeline."
+    )
 
 
 _worker_state: Dict[str, Any] = {}
@@ -348,9 +321,9 @@ def save_partition_summary(
     summary_df: pd.DataFrame,
     partition_idx: int,
     config: Dict[str, Any],
-) -> Tuple[Path, str]:
+) -> Path:
     """
-    Persist partition summary locally and upload to S3.
+    Persist partition summary locally.
     """
     local_dir = ensure_directory(config['local_storage']['gbif_summary_dir'])
     prefix = config['outputs']['partition_summary_prefix']
@@ -365,28 +338,16 @@ def save_partition_summary(
     else:
         raise ValueError(f"Unsupported partition summary format: {fmt}")
 
-    bucket = config['s3']['bucket']
-    s3_prefix = config['s3']['gbif_summaries']
-    if not s3_prefix.endswith('/'):
-        s3_prefix = f"{s3_prefix}/"
-    s3_key = f"{s3_prefix}{filename}"
-
-    upload_to_s3(str(local_path), bucket, s3_key, s3_client=get_s3_client(config['s3']['region']))
-    return local_path, build_s3_path(bucket, s3_key)
+    return local_path
 
 
 def partition_summary_exists(partition_idx: int, config: Dict[str, Any]) -> bool:
-    """Check if a partition summary already exists on S3."""
+    """Check if a partition summary already exists locally."""
     prefix = config['outputs']['partition_summary_prefix']
     fmt = config['outputs']['partition_summary_format']
     filename = f"{prefix}{partition_idx:05d}.{fmt}"
-
-    s3_prefix = config['s3']['gbif_summaries']
-    if not s3_prefix.endswith('/'):
-        s3_prefix = f"{s3_prefix}/"
-    s3_key = f"{s3_prefix}{filename}"
-
-    return s3_object_exists(config['s3']['bucket'], s3_key, get_s3_client(config['s3']['region']))
+    local_dir = Path(config['local_storage']['gbif_summary_dir'])
+    return (local_dir / filename).exists()
 
 
 def _process_partition_worker(args: Tuple[int, str]) -> Tuple[bool, bool]:
@@ -439,11 +400,10 @@ def _process_partition_worker(args: Tuple[int, str]) -> Tuple[bool, bool]:
     )
 
     summary_df = summarise_species(df, state['wetland_classes'])
-    local_path, s3_path_summary = save_partition_summary(summary_df, idx, config)
+    local_path = save_partition_summary(summary_df, idx, config)
 
     logger.info(
-        f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows) "
-        f"and uploaded to {s3_path_summary}"
+        f"{prefix} Summary saved locally ({local_path.name}, {len(summary_df)} rows)"
     )
 
     log_memory_usage(prefix)

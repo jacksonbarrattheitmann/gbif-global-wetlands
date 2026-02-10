@@ -1,37 +1,24 @@
-# GBIF Global Wetlands Analysis - Configuration File
+# GBIF Global Wetlands Analysis - Local Workstation Configuration
 
-# AWS S3 Configuration
-s3:
-  bucket: "csdr-gbif-global-wetlands"
-  region: "ap-southeast-2"
-
-  # Folder paths (relative to bucket)
-  wetland_tiles_raw: "wetlands_data/"
-  wetland_cog: "wetlands_data/cog/"
-  ecoregion_cog: "ecoregion_data/resolve_ecoregion_2017.tif"
-  intermediate: "intermediate/"
-  gbif_summaries: "intermediate/gbif_summaries/"
-  outputs: "outputs/"
-  logs: "logs/"
-
-# Local storage configuration for staging large files
+# Local storage configuration
+# Expected layout under ${HOME}/gbif_global_wetlands/data mirrors project S3 bucket paths.
 local_storage:
-  base_dir: "./local_data"
-  wetlands_tile_dir: "./local_data/wetlands_tiles"
-  wetlands_cog_path: "./local_data/wetlands_global_cog.tif"
-  wetlands_vrt_path: "./local_data/wetlands_global_mosaic.vrt"
-  ecoregion_cog_path: "./local_data/resolve_ecoregion_2017.tif"
-  gbif_summary_dir: "./local_data/gbif_partition_summaries"
-  temp_dir: "./local_data/tmp"
+  base_dir: "${HOME}/gbif_global_wetlands/data"
+  wetlands_tile_dir: "${HOME}/gbif_global_wetlands/data/wetlands_data"
+  wetlands_cog_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_global_cog.tif"
+  wetlands_vrt_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_global_mosaic.vrt"
+  ecoregion_cog_path: "${HOME}/gbif_global_wetlands/data/ecoregion_data/resolve_ecoregion_2017.tif"
+  gbif_summary_dir: "${HOME}/gbif_global_wetlands/data/intermediate/gbif_summaries"
+  output_dir: "${HOME}/gbif_global_wetlands/data/outputs"
+  log_dir: "${HOME}/gbif_global_wetlands/data/logs"
+  temp_dir: "${HOME}/gbif_global_wetlands/data/tmp"
 
-# GBIF Data Configuration
+# GBIF Data Configuration (public bucket remains online)
 gbif:
-  # Public GBIF bucket
   bucket: "gbif-open-data-ap-southeast-2"
   snapshot_date: "2023-01-01"
   base_path: "occurrence/2023-01-01/occurrence.parquet"
 
-  # Filters
   filters:
     year_min: 2000
     year_max: 2022
@@ -44,7 +31,6 @@ gbif:
     taxon_rank: "SPECIES"
     require_coordinates: true
 
-  # Columns to retain (optimize memory usage)
   columns:
     - "gbifid"
     - "scientificname"
@@ -66,18 +52,19 @@ gbif:
     - "taxonrank"
 
   sampling:
-    chunk_size: 50000       # Number of points to sample from raster in each batch
-    fallback_class: 0       # Class to assign when raster returns nodata
+    chunk_size: 50000
+    fallback_class: 0
 
 # Terrestrial Ecoregion Configuration
 ecoregion:
   enabled: true
-  fallback_value: -1        # Value to assign when raster returns nodata
+  fallback_value: -1
 
 # Wetland Tile Configuration
 wetlands:
   process_all: true
 
+  # Used only when process_all=false
   tile_folders:
     - "GWL_FCS30_2020_W155_W175"
 
@@ -92,11 +79,6 @@ wetlands:
     186: "Salt marsh"
     187: "Tidal flat"
 
-  download:
-    max_workers: 8
-    retry_attempts: 3
-    skip_existing: true
-
   cog:
     filename: "wetlands_global_cog.tif"
     compression: "DEFLATE"
@@ -107,17 +89,17 @@ wetlands:
 # Processing Configuration
 processing:
   wetlands_cog:
-    rebuild: false         # Rebuild COG even if files already exist
+    rebuild: false
 
   gbif_processing:
-    parallel_workers: 20    # Number of GBIF partitions to process concurrently
-    skip_existing: true    # Skip GBIF summaries that already exist
-    max_partitions: null   # Optional cap for testing
-    start_method: "fork"   # Multiprocessing start method (spawn/fork/forkserver, platform-dependent)
-    max_tasks_per_worker: null  # Optional limit of tasks per worker before respawn
+    parallel_workers: 20
+    skip_existing: true
+    max_partitions: null
+    start_method: "fork"
+    max_tasks_per_worker: null
 
   aggregation:
-    chunk_size: 250        # Number of partition summaries to load at once when aggregating
+    chunk_size: 250
 
 # Output Configuration
 outputs:
@@ -132,14 +114,14 @@ logging:
   level: "INFO"
   format: "{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}"
   log_to_file: true
-  log_file: "pipeline.log"
+  log_file: "${HOME}/gbif_global_wetlands/data/logs/pipeline.log"
 
 # Performance tuning and memory guidance
 performance:
-  raster_cache_max_gb: 16      # Per-worker GDAL cache size in GB; controls GDAL_CACHEMAX
-  wetlands_cog_translate_cache_gb: 265  # GDAL cache size in GB when running gdal_translate for the wetlands COG
+  raster_cache_max_gb: 16
+  wetlands_cog_translate_cache_gb: 128
   gbif_summary_dtype: "int64"
   notes:
-    wetlands_stage_peak_gb: 12   # Estimated peak memory (GB) when staging wetlands
-    gbif_partition_peak_gb: 6     # Estimated peak memory (GB) while processing one GBIF partition
-    aggregation_peak_gb: 8        # Estimated peak memory (GB) during final aggregation
+    wetlands_stage_peak_gb: 12
+    gbif_partition_peak_gb: 6
+    aggregation_peak_gb: 8

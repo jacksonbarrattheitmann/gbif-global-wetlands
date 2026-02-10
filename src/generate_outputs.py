@@ -15,13 +15,9 @@ import psutil
 from loguru import logger
 
 from utils import (
-    build_s3_path,
     ensure_directory,
-    get_s3_client,
-    list_s3_files,
     load_config,
     setup_logging,
-    upload_to_s3,
     validate_config,
 )
 
@@ -49,14 +45,10 @@ def log_memory_usage(prefix: str = "") -> None:
 
 
 def list_partition_summaries(config: Dict[str, Any]) -> List[str]:
-    """List partition summary files stored on S3."""
-    bucket = config['s3']['bucket']
-    prefix = config['s3']['gbif_summaries']
-    if not prefix.endswith('/'):
-        prefix = f"{prefix}/"
-    files = [
-        key for key in list_s3_files(bucket, prefix, suffix=f".{config['outputs']['partition_summary_format']}")
-    ]
+    """List local partition summary files."""
+    fmt = config['outputs']['partition_summary_format']
+    summary_dir = Path(config['local_storage']['gbif_summary_dir'])
+    files = [str(path) for path in sorted(summary_dir.glob(f"*.{fmt}"))]
     files.sort()
     logger.info(f"Discovered {len(files)} partition summary files.")
     return files
@@ -64,28 +56,19 @@ def list_partition_summaries(config: Dict[str, Any]) -> List[str]:
 
 def load_partition_dataframe(
     config: Dict[str, Any],
-    s3_key: str,
+    local_summary_path: str,
 ) -> pd.DataFrame:
-    """Load a partition summary dataframe from local cache or S3."""
+    """Load a partition summary dataframe from local storage."""
     fmt = config['outputs']['partition_summary_format']
-    local_dir = Path(config['local_storage']['gbif_summary_dir'])
-    filename = Path(s3_key).name
-    local_path = local_dir / filename
+    local_path = Path(local_summary_path)
+    if not local_path.exists():
+        raise FileNotFoundError(f"Partition summary not found: {local_path}")
 
-    if local_path.exists():
-        logger.debug(f"Loading local summary {local_path}")
-        if fmt == 'parquet':
-            return pd.read_parquet(local_path)
-        return pd.read_csv(local_path)
-
-    bucket = config['s3']['bucket']
-    s3_path = build_s3_path(bucket, s3_key)
-    logger.debug(f"Loading summary from {s3_path}")
-
+    logger.debug(f"Loading local summary {local_path}")
     if fmt == 'parquet':
-        return pd.read_parquet(s3_path, storage_options={'anon': False})
+        return pd.read_parquet(local_path)
     if fmt == 'csv':
-        return pd.read_csv(s3_path, storage_options={'anon': False})
+        return pd.read_csv(local_path)
     raise ValueError(f"Unsupported partition summary format: {fmt}")
 
 
@@ -123,9 +106,9 @@ def finalise_summary(summary: pd.DataFrame, numeric_cols: List[str]) -> pd.DataF
     return summary
 
 
-def save_final_summary(config: Dict[str, Any], summary: pd.DataFrame) -> Tuple[Path, str]:
-    """Save final summary locally and upload to S3."""
-    local_base = ensure_directory(config['local_storage']['base_dir'])
+def save_final_summary(config: Dict[str, Any], summary: pd.DataFrame) -> Path:
+    """Save final summary locally."""
+    local_base = ensure_directory(config['local_storage']['output_dir'])
     filename = config['outputs']['final_species_summary']
     fmt = config['outputs']['final_format']
     compression = config['outputs'].get('final_compression')
@@ -138,14 +121,7 @@ def save_final_summary(config: Dict[str, Any], summary: pd.DataFrame) -> Tuple[P
     else:
         raise ValueError(f"Unsupported final output format: {fmt}")
 
-    bucket = config['s3']['bucket']
-    s3_prefix = config['s3']['outputs']
-    if not s3_prefix.endswith('/'):
-        s3_prefix = f"{s3_prefix}/"
-    s3_key = f"{s3_prefix}{filename}"
-
-    upload_to_s3(str(local_path), bucket, s3_key, s3_client=get_s3_client(config['s3']['region']))
-    return local_path, build_s3_path(bucket, s3_key)
+    return local_path
 
 
 def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str]]:
@@ -217,10 +193,9 @@ def main(config_path: str = "config.yaml") -> None:
     logger.info("=" * 80)
 
     summary_df, numeric_cols = aggregate_partitions(config)
-    local_path, s3_path = save_final_summary(config, summary_df)
+    local_path = save_final_summary(config, summary_df)
 
     logger.info(f"Final summary saved locally at {local_path}")
-    logger.info(f"Uploaded final summary to {s3_path}")
     logger.info(f"Summary rows: {len(summary_df)}, numeric columns: {numeric_cols}")
 
 

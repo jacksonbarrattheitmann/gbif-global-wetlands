@@ -208,6 +208,7 @@ __marimo__/
 
 # misc
 *.DS_Store
+*.Rhistory
 
 # Project-specific
 pipeline.log
@@ -226,3 +227,4 @@ checkpoint_*.parquet
 /helpers/global_wetland_biodiv_draft_manuscript.pdf
 /helpers/help_prompts.md
 /helpers/gbif-wetlands-processing.pem
+helpers/todo.md

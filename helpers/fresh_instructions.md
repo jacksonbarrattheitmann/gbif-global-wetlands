@@ -15,10 +15,12 @@ The project uses a simplified 3-file documentation structure:
 
 2. **README.md** - Complete user-facing documentation including:
    - Project overview and pipeline status
-   - AWS setup instructions (S3, IAM, EC2)
+   - Local workstation setup instructions (SSH/terminal + Docker)
+   - Portable root-path convention using `$HOME/gbif_global_wetlands`
+   - One-time data sync from project S3 bucket to local storage
    - Configuration guide and performance tuning
    - Running the pipeline (testing and production)
-   - Monitoring, troubleshooting, and cost optimization
+   - Monitoring and troubleshooting from terminal
 
 3. **helpers/fresh_instructions.md** - This file (session context for AI assistants)
 

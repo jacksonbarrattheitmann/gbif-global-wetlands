@@ -52,17 +52,16 @@ def run_pipeline(config_path: str = "config.yaml",
 
         # Print configuration summary
         logger.info("\nPipeline Configuration:")
-        logger.info(f"  S3 Bucket: {config['s3']['bucket']}")
-        logger.info(f"  Region: {config['s3']['region']}")
+        logger.info(f"  Local data root: {config['local_storage']['base_dir']}")
+        logger.info(f"  Wetlands tiles: {config['local_storage']['wetlands_tile_dir']}")
+        logger.info(f"  Ecoregion COG: {config['local_storage']['ecoregion_cog_path']}")
+        logger.info(f"  GBIF source bucket: {config['gbif']['bucket']}")
         logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
 
         if not config['wetlands']['process_all']:
             tile_folders = config['wetlands'].get('tile_folders', [])
             logger.info(f"  Tile folders to process: {len(tile_folders)} ({', '.join(tile_folders)})")
 
-        logger.info(
-            f"  Wetland download workers: {config['wetlands']['download']['max_workers']}"
-        )
         logger.info(
             f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}"
         )

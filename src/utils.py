@@ -5,11 +5,23 @@ Utility functions for GBIF Global Wetlands Analysis Pipeline
 import os
 import yaml
 import boto3
-import s3fs
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 from loguru import logger
 import sys
+
+
+def _expand_env_vars(value: Any) -> Any:
+    """
+    Recursively expand environment variables and '~' in config string values.
+    """
+    if isinstance(value, dict):
+        return {k: _expand_env_vars(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_expand_env_vars(v) for v in value]
+    if isinstance(value, str):
+        return os.path.expanduser(os.path.expandvars(value))
+    return value
 
 
 def load_config(config_path: str = "config.yaml") -> Dict[str, Any]:
@@ -24,7 +36,7 @@ def load_config(config_path: str = "config.yaml") -> Dict[str, Any]:
     """
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
-    return config
+    return _expand_env_vars(config)
 
 
 def setup_logging(config: Dict[str, Any]) -> None:
@@ -53,6 +65,7 @@ def setup_logging(config: Dict[str, Any]) -> None:
 
     # Add file logger if enabled
     if log_to_file:
+        ensure_parent_directory(log_file)
         logger.add(
             log_file,
             format=log_format,
@@ -75,19 +88,6 @@ def get_s3_client(region: str = "ap-southeast-2"):
         boto3 S3 client
     """
     return boto3.client('s3', region_name=region)
-
-
-def get_s3_filesystem(region: str = "ap-southeast-2") -> s3fs.S3FileSystem:
-    """
-    Create s3fs filesystem object
-
-    Args:
-        region: AWS region
-
-    Returns:
-        s3fs S3FileSystem object
-    """
-    return s3fs.S3FileSystem(anon=False, client_kwargs={'region_name': region})
 
 
 def list_s3_files(bucket: str, prefix: str, suffix: str = "",
@@ -232,48 +232,34 @@ def delete_local_file(path: str) -> None:
         file_path.unlink()
 
 
-def get_wetland_tile_list(config: Dict[str, Any], s3_client=None) -> List[str]:
+def get_wetland_tile_list(config: Dict[str, Any]) -> List[str]:
     """
-    Get list of wetland tiles to process based on configuration.
-    Tiles are organized in folders within wetlands_data/.
+    Get local wetland tile paths to process based on configuration.
 
     Args:
         config: Configuration dictionary
-        s3_client: boto3 S3 client (optional)
 
     Returns:
-        List of full S3 keys to tile files (e.g., "wetlands_data/folder/tile.tif")
+        List of local tile file paths.
     """
     wetlands_config = config['wetlands']
     process_all = wetlands_config.get('process_all', False)
-    bucket = config['s3']['bucket']
-    base_prefix = config['s3']['wetland_tiles_raw']
-
-    if s3_client is None:
-        s3_client = get_s3_client(config['s3']['region'])
+    tile_root = Path(config['local_storage']['wetlands_tile_dir'])
 
     tile_keys = []
 
     if process_all:
-        # List all folders, then all tiles in all folders
-        logger.info(f"Listing all wetland folders from s3://{bucket}/{base_prefix}")
-
-        # Get all .tif files recursively
-        all_files = list_s3_files(bucket, base_prefix, suffix='.tif', s3_client=s3_client)
-        tile_keys = all_files
-
+        logger.info(f"Listing all wetland tiles under {tile_root}")
+        tile_keys = [str(path) for path in sorted(tile_root.rglob("*.tif"))]
         logger.info(f"Found {len(tile_keys)} tiles across all folders")
     else:
-        # Use specified folder list from config
         tile_folders = wetlands_config.get('tile_folders', [])
         logger.info(f"Processing tiles from {len(tile_folders)} folder(s): {tile_folders}")
 
         for folder in tile_folders:
-            # List all .tif files in this folder
-            folder_prefix = f"{base_prefix}{folder}/"
-            logger.info(f"Listing tiles in s3://{bucket}/{folder_prefix}")
-
-            folder_tiles = list_s3_files(bucket, folder_prefix, suffix='.tif', s3_client=s3_client)
+            folder_path = tile_root / folder
+            logger.info(f"Listing tiles in {folder_path}")
+            folder_tiles = [str(path) for path in sorted(folder_path.rglob("*.tif"))]
             tile_keys.extend(folder_tiles)
 
             logger.info(f"Found {len(folder_tiles)} tiles in {folder}")
@@ -284,34 +270,6 @@ def get_wetland_tile_list(config: Dict[str, Any], s3_client=None) -> List[str]:
         logger.warning("No tiles found to process!")
 
     return tile_keys
-
-
-def build_s3_path(bucket: str, *parts: str) -> str:
-    """
-    Build S3 path from components
-
-    Args:
-        bucket: S3 bucket name
-        *parts: Path components
-
-    Returns:
-        Full S3 path (s3://bucket/path/to/file)
-    """
-    path = '/'.join(str(p).strip('/') for p in parts if p)
-    return f"s3://{bucket}/{path}"
-
-
-def get_ecoregion_s3_key(config: Dict[str, Any]) -> str:
-    """
-    Retrieve the configured ecoregion COG key relative to the project bucket.
-
-    Args:
-        config: Configuration dictionary
-
-    Returns:
-        S3 key for the ecoregion COG
-    """
-    return config['s3']['ecoregion_cog'].lstrip('/')
 
 
 def get_wetland_class_name(wetland_class: int, config: Dict[str, Any]) -> str:
@@ -360,24 +318,17 @@ def validate_config(config: Dict[str, Any]) -> bool:
     Returns:
         True if valid, raises ValueError if invalid
     """
-    required_sections = ['s3', 'gbif', 'ecoregion', 'wetlands', 'processing', 'outputs', 'local_storage']
+    required_sections = ['gbif', 'ecoregion', 'wetlands', 'processing', 'outputs', 'local_storage']
 
     for section in required_sections:
         if section not in config:
             raise ValueError(f"Missing required config section: {section}")
 
-    # Validate S3 config
-    s3_config = config['s3']
-    required_s3_fields = ['bucket', 'region', 'wetland_tiles_raw',
-                          'wetland_cog', 'ecoregion_cog', 'intermediate', 'gbif_summaries', 'outputs']
-    for field in required_s3_fields:
-        if field not in s3_config:
-            raise ValueError(f"Missing required S3 config field: {field}")
-
     # Validate local storage config
     local_storage = config['local_storage']
     required_local_fields = ['base_dir', 'wetlands_tile_dir', 'wetlands_cog_path',
-                             'wetlands_vrt_path', 'ecoregion_cog_path', 'gbif_summary_dir', 'temp_dir']
+                             'wetlands_vrt_path', 'ecoregion_cog_path', 'gbif_summary_dir',
+                             'output_dir', 'log_dir', 'temp_dir']
     for field in required_local_fields:
         if field not in local_storage:
             raise ValueError(f"Missing required local_storage config field: {field}")
@@ -392,8 +343,6 @@ def validate_config(config: Dict[str, Any]) -> bool:
     ecoregion_config = config['ecoregion']
     if 'enabled' not in ecoregion_config:
         raise ValueError("Ecoregion configuration must include 'enabled'")
-    if ecoregion_config.get('enabled', True) and not config['s3'].get('ecoregion_cog'):
-        raise ValueError("Ecoregion sampling is enabled but s3.ecoregion_cog is not configured")
 
     logger.info("Configuration validated successfully")
     return True

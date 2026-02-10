@@ -18,5 +18,6 @@ output_per_ecoregion <- outputs_raw %>%
     total_obs = sum(total_observations, na.rm = TRUE),
     wetland_fraction = total_wetland_obs / total_obs,
     .groups = 'drop'
-  )
+  ) %>%
+  arrange(-wetland_fraction)
 print(output_per_ecoregion, n=1000)
