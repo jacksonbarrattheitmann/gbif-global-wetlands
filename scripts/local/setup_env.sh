@@ -12,7 +12,6 @@ sudo apt-get install -y \
   git \
   curl \
   ca-certificates \
-  awscli \
   tmux \
   htop \
   jq \
