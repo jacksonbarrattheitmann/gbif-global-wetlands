@@ -1,7 +1,7 @@
 """
 Final Aggregation Script
 
-Aggregates per-partition species summaries into a single global summary file.
+Aggregates per-partition species summaries into yearly global summary files.
 """
 
 import argparse
@@ -106,22 +106,39 @@ def finalise_summary(summary: pd.DataFrame, numeric_cols: List[str]) -> pd.DataF
     return summary
 
 
-def save_final_summary(config: Dict[str, Any], summary: pd.DataFrame) -> Path:
-    """Save final summary locally."""
+def _yearly_filename(base_filename: str, year: int, fmt: str) -> str:
+    """Build output filename with year suffix."""
+    base_path = Path(base_filename)
+    if base_path.suffix:
+        return f"{base_path.stem}_{year}{base_path.suffix}"
+    return f"{base_filename}_{year}.{fmt}"
+
+
+def save_yearly_summaries(config: Dict[str, Any], summary: pd.DataFrame) -> List[Path]:
+    """Save one final summary file per year locally."""
     local_base = ensure_directory(config['local_storage']['output_dir'])
-    filename = config['outputs']['final_species_summary']
+    base_filename = config['outputs']['final_species_summary']
     fmt = config['outputs']['final_format']
     compression = config['outputs'].get('final_compression')
 
-    local_path = Path(local_base) / filename
-    if fmt == 'csv':
-        summary.to_csv(local_path, index=False, compression=compression)
-    elif fmt == 'parquet':
-        summary.to_parquet(local_path, index=False, compression=compression or 'snappy')
-    else:
-        raise ValueError(f"Unsupported final output format: {fmt}")
+    saved_paths: List[Path] = []
+    years = sorted(summary['year'].dropna().astype(np.int32).unique().tolist())
+    for year in years:
+        year_df = summary[summary['year'] == year].copy()
+        year_df = year_df.sort_values(['species', 'ecoregion']).reset_index(drop=True)
+        filename = _yearly_filename(base_filename, int(year), fmt)
+        local_path = Path(local_base) / filename
 
-    return local_path
+        if fmt == 'csv':
+            year_df.to_csv(local_path, index=False, compression=compression)
+        elif fmt == 'parquet':
+            year_df.to_parquet(local_path, index=False, compression=compression or 'snappy')
+        else:
+            raise ValueError(f"Unsupported final output format: {fmt}")
+
+        saved_paths.append(local_path)
+
+    return saved_paths
 
 
 def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str]]:
@@ -133,7 +150,7 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
 
     # Infer taxonomy and numeric columns from the first file
     first_df = load_partition_dataframe(config, partition_files[0])
-    group_cols = ['species', 'ecoregion']
+    group_cols = ['species', 'ecoregion', 'year']
     missing_group_cols = [col for col in group_cols if col not in first_df.columns]
     if missing_group_cols:
         raise ValueError(
@@ -157,6 +174,9 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
                 df[col] = 0
             df = df[group_cols + numeric_cols].copy()
             df['ecoregion'] = df['ecoregion'].astype(np.int64)
+            df['year'] = pd.to_numeric(df['year'], errors='coerce')
+            df = df[df['year'].notna()].copy()
+            df['year'] = df['year'].astype(np.int32)
             df[numeric_cols] = df[numeric_cols].fillna(0).astype(np.int64)
             chunk_frames.append(df)
 
@@ -176,14 +196,15 @@ def aggregate_partitions(config: Dict[str, Any]) -> Tuple[pd.DataFrame, List[str
         raise SystemExit(1)
 
     aggregated['ecoregion'] = aggregated['ecoregion'].astype(np.int64)
+    aggregated['year'] = aggregated['year'].astype(np.int32)
     aggregated = finalise_summary(aggregated, numeric_cols)
-    aggregated = aggregated.sort_values(['species', 'ecoregion']).reset_index(drop=True)
+    aggregated = aggregated.sort_values(['year', 'species', 'ecoregion']).reset_index(drop=True)
 
     return aggregated, numeric_cols
 
 
 def main(config_path: str = "config.yaml") -> None:
-    """Aggregate per-partition species summaries into a global summary."""
+    """Aggregate per-partition species summaries into yearly global summaries."""
     config = load_config(config_path)
     setup_logging(config)
     validate_config(config)
@@ -193,9 +214,9 @@ def main(config_path: str = "config.yaml") -> None:
     logger.info("=" * 80)
 
     summary_df, numeric_cols = aggregate_partitions(config)
-    local_path = save_final_summary(config, summary_df)
+    local_paths = save_yearly_summaries(config, summary_df)
 
-    logger.info(f"Final summary saved locally at {local_path}")
+    logger.info(f"Saved {len(local_paths)} yearly summary files under {config['local_storage']['output_dir']}")
     logger.info(f"Summary rows: {len(summary_df)}, numeric columns: {numeric_cols}")
 
 

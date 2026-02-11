@@ -56,6 +56,7 @@ def run_pipeline(config_path: str = "config.yaml",
         logger.info(f"  Wetlands tiles: {config['local_storage']['wetlands_tile_dir']}")
         logger.info(f"  Ecoregion COG: {config['local_storage']['ecoregion_cog_path']}")
         logger.info(f"  GBIF source bucket: {config['gbif']['bucket']}")
+        logger.info(f"  GBIF snapshot: {config['gbif'].get('snapshot_date')}")
         logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
 
         if not config['wetlands']['process_all']:
@@ -66,10 +67,14 @@ def run_pipeline(config_path: str = "config.yaml",
             f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}"
         )
         logger.info(
+            "  Existing partition behavior: "
+            f"{config['processing']['gbif_processing'].get('existing_partition_behavior', 'skip')}"
+        )
+        logger.info(
             f"  Partition summary format: {config['outputs']['partition_summary_format']}"
         )
         logger.info(
-            f"  Final summary format: {config['outputs']['final_format']}"
+            f"  Final summary format: {config['outputs']['final_format']} (written per year)"
         )
 
         # Step 1: Prepare wetlands COG

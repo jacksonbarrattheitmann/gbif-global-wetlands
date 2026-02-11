@@ -16,12 +16,13 @@ local_storage:
 # GBIF Data Configuration (public bucket remains online)
 gbif:
   bucket: "gbif-open-data-ap-southeast-2"
-  snapshot_date: "2023-01-01"
-  base_path: "occurrence/2023-01-01/occurrence.parquet"
+  snapshot_date: "2024-12-01"
+  base_path: "occurrence/2024-12-01/occurrence.parquet"
 
   filters:
     year_min: 2000
-    year_max: 2022
+    year_max: 2024
+    coordinate_uncertainty_max_m: 500
     kingdoms:
       - "Plantae"
       - "Animalia"
@@ -93,7 +94,7 @@ processing:
 
   gbif_processing:
     parallel_workers: 20
-    skip_existing: true
+    existing_partition_behavior: "overwrite"  # valid values: overwrite, skip
     max_partitions: null
     start_method: "fork"
     max_tasks_per_worker: null
@@ -106,6 +107,7 @@ outputs:
   partition_summary_format: "parquet"
   partition_summary_prefix: "gbif_partition_summary_"
   final_species_summary: "species_wetland_counts.csv"
+  wetland_pixel_count_file: "wetland_pixel_count.csv"
   final_format: "csv"
   final_compression: null
 

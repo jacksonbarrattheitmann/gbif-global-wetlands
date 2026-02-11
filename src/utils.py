@@ -344,5 +344,16 @@ def validate_config(config: Dict[str, Any]) -> bool:
     if 'enabled' not in ecoregion_config:
         raise ValueError("Ecoregion configuration must include 'enabled'")
 
+    # Validate GBIF partition behavior config (if provided)
+    gbif_processing_cfg = config['processing'].get('gbif_processing', {})
+    existing_behavior = gbif_processing_cfg.get('existing_partition_behavior')
+    if existing_behavior is not None:
+        behavior = str(existing_behavior).strip().lower()
+        if behavior not in {'skip', 'overwrite'}:
+            raise ValueError(
+                "processing.gbif_processing.existing_partition_behavior must be "
+                "'skip' or 'overwrite'"
+            )
+
     logger.info("Configuration validated successfully")
     return True

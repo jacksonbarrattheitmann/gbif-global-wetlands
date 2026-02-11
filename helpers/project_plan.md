@@ -7,17 +7,20 @@
 Current implementation supports:
 - Local wetlands tile staging and COG reuse/rebuild
 - Local ecoregion raster usage
-- Direct GBIF reads from public AWS bucket
-- Local partition summary persistence and resume behavior
-- Local global aggregation outputs and logs
+- Direct GBIF reads from public AWS bucket (`occurrence/2024-12-01/`)
+- GBIF quality filters including coordinate uncertainty `< 500m`
+- Local partition summary persistence with explicit existing-partition behavior (`overwrite` or `skip`)
+- Local yearly aggregation outputs and logs
+- Separate raster-only wetland pixel count output by ecoregion
 
 ## Project Overview
 
-This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset and Resolve terrestrial ecoregions.
+This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2024) with the Zhang et al. (2023) global wetlands dataset and Resolve terrestrial ecoregions.
 
 Goal:
 - Identify which observations occur in wetland classes
-- Summarize species-level and species-by-ecoregion wetland use globally
+- Summarize species-level and species-by-ecoregion wetland use globally, split by year
+- Quantify wetland pixel availability by wetland class in each ecoregion
 
 ## Tech Stack
 
@@ -62,14 +65,19 @@ Expected structure:
 2. **GBIF Processing Stage** (`src/process_gbif.py`)
 - Lists GBIF partitions from public bucket with unsigned S3 access
 - Reads GBIF parquet partitions directly from public S3
-- Applies configured filters
+- Applies configured filters (year range, taxonomy constraints, coordinate uncertainty `< 500m`)
 - Samples local wetlands and ecoregion rasters
-- Saves partition summaries locally only
+- Saves partition summaries locally only, grouped by species + ecoregion + year
 
 3. **Aggregation Stage** (`src/generate_outputs.py`)
 - Reads local partition summary files
-- Aggregates by species + ecoregion
-- Writes final outputs locally only
+- Aggregates by species + ecoregion + year
+- Writes one final output file per year locally
+
+4. **Raster Pixel Count Stage** (`src/generate_wetland_pixel_counts.py`)
+- Reads local wetlands and ecoregion rasters only (no GBIF dependency)
+- Counts wetland-class pixels (classes 180-187) by ecoregion
+- Writes `wetland_pixel_count.csv` locally
 
 ## Configuration Principles
 
@@ -77,7 +85,7 @@ Expected structure:
 - Path values in `config.yaml` may use environment variables (e.g., `${HOME}`), and are expanded at runtime
 - Pipeline and setup commands should run as the target user account so `$HOME` resolves to the correct workstation path
 - `rebuild: false` preserves existing COG unless explicit rebuild is needed
-- `skip_existing: true` supports local resume on partition summaries
+- `existing_partition_behavior: overwrite|skip` controls whether existing partition summaries are replaced or resumed
 - GBIF source remains public S3; no project S3 writes
 
 ## Migration/Verification Workflow

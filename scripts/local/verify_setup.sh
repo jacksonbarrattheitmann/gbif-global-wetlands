@@ -16,7 +16,7 @@ echo "[2/6] Verify AWS auth (for private bucket sync only)"
 aws sts get-caller-identity >/dev/null
 
 echo "[3/6] Verify public GBIF bucket access"
-aws s3 ls s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/ --no-sign-request | head -n 5
+aws s3 ls s3://gbif-open-data-ap-southeast-2/occurrence/2024-12-01/ --no-sign-request | head -n 5
 
 echo "[4/6] Verify local raster data"
 gdalinfo "${DATA_DIR}/wetlands_data/cog/wetlands_global_cog.tif" >/dev/null

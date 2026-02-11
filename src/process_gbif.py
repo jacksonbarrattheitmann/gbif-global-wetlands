@@ -219,9 +219,8 @@ def filter_gbif_partition(df: pd.DataFrame, config: Dict[str, Any], bounds: Tupl
     if df.empty:
         return df
 
-    df = df[
-        df['year'].between(filters['year_min'], filters['year_max'])
-    ]
+    year_values = pd.to_numeric(df['year'], errors='coerce')
+    df = df[year_values.between(filters['year_min'], filters['year_max'])]
 
     if 'kingdom' in df.columns:
         df = df[df['kingdom'].isin(filters['kingdoms'])]
@@ -232,6 +231,20 @@ def filter_gbif_partition(df: pd.DataFrame, config: Dict[str, Any], bounds: Tupl
     if filters.get('taxon_rank') and 'taxonrank' in df.columns:
         df = df[df['taxonrank'] == filters['taxon_rank']]
 
+    uncertainty_max_m = filters.get('coordinate_uncertainty_max_m')
+    if uncertainty_max_m is not None:
+        if 'coordinateuncertaintyinmeters' not in df.columns:
+            raise ValueError(
+                "Missing required column 'coordinateuncertaintyinmeters' for "
+                "coordinate uncertainty filtering."
+            )
+        uncertainty_values = pd.to_numeric(df['coordinateuncertaintyinmeters'], errors='coerce')
+        df = df[
+            uncertainty_values.notna()
+            & (uncertainty_values >= 0)
+            & (uncertainty_values < float(uncertainty_max_m))
+        ]
+
     df = df[
         df['decimallatitude'].notna() &
         df['decimallongitude'].notna()
@@ -239,6 +252,11 @@ def filter_gbif_partition(df: pd.DataFrame, config: Dict[str, Any], bounds: Tupl
 
     if 'species' in df.columns:
         df = df[df['species'].notna()]
+
+    if 'year' in df.columns:
+        year_values = pd.to_numeric(df['year'], errors='coerce')
+        df = df[year_values.notna()]
+        df = df.assign(year=year_values.loc[df.index].astype(np.int32))
 
     return df
 
@@ -281,10 +299,10 @@ def sample_raster(
 
 def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFrame:
     """
-    Build per-species, per-ecoregion summary counts for each wetland class.
+    Build per-species, per-ecoregion, per-year summary counts for each wetland class.
     """
     summary = (
-        df.groupby(['species', 'ecoregion', 'wetland_class'])
+        df.groupby(['species', 'ecoregion', 'year', 'wetland_class'])
         .size()
         .rename('count')
         .reset_index()
@@ -292,7 +310,7 @@ def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFr
 
     pivot = (
         summary.pivot_table(
-            index=['species', 'ecoregion'],
+            index=['species', 'ecoregion', 'year'],
             columns='wetland_class',
             values='count',
             fill_value=0,
@@ -315,6 +333,30 @@ def summarise_species(df: pd.DataFrame, wetland_classes: List[int]) -> pd.DataFr
     pivot['total_observations'] = pivot[class_columns].sum(axis=1).astype(np.int64)
 
     return pivot
+
+
+def get_existing_partition_behavior(config: Dict[str, Any]) -> str:
+    """
+    Resolve partition handling behavior for pre-existing summary files.
+
+    Returns:
+        "skip" or "overwrite"
+    """
+    gbif_processing_cfg = config['processing']['gbif_processing']
+    behavior = gbif_processing_cfg.get('existing_partition_behavior')
+
+    # Backwards compatibility with prior boolean config.
+    if behavior is None:
+        skip_existing = gbif_processing_cfg.get('skip_existing', True)
+        behavior = 'skip' if skip_existing else 'overwrite'
+
+    behavior = str(behavior).strip().lower()
+    if behavior not in {'skip', 'overwrite'}:
+        raise ValueError(
+            "processing.gbif_processing.existing_partition_behavior must be "
+            "'skip' or 'overwrite'."
+        )
+    return behavior
 
 
 def save_partition_summary(
@@ -427,7 +469,11 @@ def process_partitions(config: Dict[str, Any]) -> None:
         logger.warning("No GBIF partitions found to process.")
         return
 
-    skip_existing = config['processing']['gbif_processing'].get('skip_existing', True)
+    existing_partition_behavior = get_existing_partition_behavior(config)
+    logger.info(
+        "Existing partition behavior: "
+        f"{existing_partition_behavior}"
+    )
 
     total_processed = 0
     total_skipped = 0
@@ -466,7 +512,10 @@ def process_partitions(config: Dict[str, Any]) -> None:
     tasks: List[Tuple[int, str]] = []
     for idx, partition_key in enumerate(partitions, start=1):
         prefix = f"[Partition {idx}/{total_partitions}]"
-        if skip_existing and partition_summary_exists(idx, config):
+        if (
+            existing_partition_behavior == 'skip'
+            and partition_summary_exists(idx, config)
+        ):
             total_skipped += 1
             logger.info(f"{prefix} Summary exists. Skipping.")
             continue

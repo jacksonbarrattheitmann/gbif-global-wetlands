@@ -1,13 +1,13 @@
 # GBIF Global Wetlands Biodiversity Analysis
 
-This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset and Resolve terrestrial ecoregions.
+This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2024) with the Zhang et al. (2023) global wetlands dataset and Resolve terrestrial ecoregions.
 
 ## Local-First Architecture
 
 The pipeline now runs fully on a local workstation.
 
 What stays online:
-- Public GBIF bucket reads from `s3://gbif-open-data-ap-southeast-2/occurrence/2023-01-01/`
+- Public GBIF bucket reads from `s3://gbif-open-data-ap-southeast-2/occurrence/2024-12-01/`
 
 What runs locally:
 - Wetlands tile storage
@@ -31,6 +31,7 @@ gbif-global-wetlands/
 │   ├── prepare_wetlands_cog.py
 │   ├── process_gbif.py
 │   ├── generate_outputs.py
+│   ├── generate_wetland_pixel_counts.py
 │   └── run_pipeline.py
 ├── scripts/local/
 │   ├── setup_env.sh
@@ -211,6 +212,14 @@ docker run --rm \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \
   python3 src/generate_outputs.py --config config.yaml
+
+# Separate raster-only analysis: wetland pixels by ecoregion
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/generate_wetland_pixel_counts.py --config config.yaml
 ```
 
 ## Smoke Test Workflow
@@ -220,6 +229,9 @@ Run a limited-partition smoke test (keeps COG rebuild disabled):
 ```bash
 scripts/local/smoke_test_pipeline.sh
 ```
+
+The smoke test runs a limited GBIF pass, validates yearly outputs, and runs the
+raster-only wetland pixel count analysis.
 
 Optional overrides:
 
@@ -259,25 +271,36 @@ ls -lh ${ROOT_DIR}/data/outputs
 Partition summary (`intermediate/gbif_summaries`):
 
 ```text
-species, ecoregion,
+species, ecoregion, year,
 class_0, class_180, class_181, class_182, class_183, class_184,
 class_185, class_186, class_187, total_observations
 ```
 
-Global summary (`outputs/species_wetland_counts.csv`):
+Yearly global summaries (`outputs/species_wetland_counts_<year>.csv`):
 
 ```text
-species, ecoregion,
+species, ecoregion, year,
 class_0, class_180, class_181, class_182, class_183, class_184,
 class_185, class_186, class_187,
 wetland_observations, total_observations, wetland_fraction
+```
+
+Raster-only wetland pixel counts (`outputs/wetland_pixel_count.csv`):
+
+```text
+ecoregion,
+class_180, class_181, class_182, class_183, class_184, class_185, class_186, class_187,
+total_wetland_pixels
 ```
 
 ## Notes
 
 - GPU is currently not used by this pipeline.
 - Keep `processing.wetlands_cog.rebuild: false` to reuse existing COG unless tiles change.
-- `processing.gbif_processing.skip_existing: true` enables resume behavior from local partition summaries.
+- `processing.gbif_processing.existing_partition_behavior` controls existing partition handling:
+- Use `"overwrite"` to refresh existing partition summaries in place.
+- Use `"skip"` to resume and process only missing partition summaries.
+- GBIF filters include `year: 2000-2024` and `coordinateuncertaintyinmeters < 500`.
 
 ## References
 

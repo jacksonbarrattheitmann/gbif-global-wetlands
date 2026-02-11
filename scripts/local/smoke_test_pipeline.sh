@@ -15,6 +15,7 @@ cp config.yaml "${TMP_CONFIG}"
 # Keep existing COG and limit GBIF scope for smoke test.
 sed -i "s/^    max_partitions: .*/    max_partitions: ${SMOKE_PARTITIONS}/" "${TMP_CONFIG}"
 sed -i "s/^    parallel_workers: .*/    parallel_workers: ${SMOKE_WORKERS}/" "${TMP_CONFIG}"
+sed -i "s/^    existing_partition_behavior: .*/    existing_partition_behavior: \"overwrite\"/" "${TMP_CONFIG}"
 
 trap 'rm -f "${TMP_CONFIG}"' EXIT
 
@@ -24,5 +25,30 @@ docker run --rm \
   -v "${TMP_CONFIG}:/app/config.yaml" \
   "${IMAGE_TAG}" \
   python3 src/run_pipeline.py --config config.yaml
+
+SUMMARY_OUTPUT_COUNT=$(find "${DATA_DIR}/intermediate/gbif_summaries" -maxdepth 1 -type f -name 'gbif_partition_summary_*' | wc -l | tr -d ' ')
+if [ "${SUMMARY_OUTPUT_COUNT}" -eq 0 ]; then
+  echo "Smoke test failed: no partition summary files found in ${DATA_DIR}/intermediate/gbif_summaries"
+  exit 1
+fi
+
+YEARLY_OUTPUT_COUNT=$(find "${DATA_DIR}/outputs" -maxdepth 1 -type f -name 'species_wetland_counts_*.csv' | wc -l | tr -d ' ')
+if [ "${YEARLY_OUTPUT_COUNT}" -eq 0 ]; then
+  echo "Smoke test failed: no yearly output files found in ${DATA_DIR}/outputs"
+  exit 1
+fi
+
+echo "Running raster-only wetland pixel count analysis"
+docker run --rm \
+  -e "HOME=${HOME}" \
+  -v "${DATA_DIR}:${DATA_DIR}" \
+  -v "${TMP_CONFIG}:/app/config.yaml" \
+  "${IMAGE_TAG}" \
+  python3 src/generate_wetland_pixel_counts.py --config config.yaml
+
+if [ ! -f "${DATA_DIR}/outputs/wetland_pixel_count.csv" ]; then
+  echo "Smoke test failed: missing ${DATA_DIR}/outputs/wetland_pixel_count.csv"
+  exit 1
+fi
 
 echo "Smoke test complete with max_partitions=${SMOKE_PARTITIONS}."
