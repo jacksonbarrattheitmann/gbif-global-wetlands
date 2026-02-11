@@ -93,7 +93,7 @@ processing:
     rebuild: false
 
   gbif_processing:
-    parallel_workers: 20
+    parallel_workers: 16
     existing_partition_behavior: "skip"  # valid values: overwrite, skip
     max_partitions: null
     start_method: "fork"
