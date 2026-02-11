@@ -8,6 +8,7 @@ IMAGE_TAG="${IMAGE_TAG:-gbif-wetlands}"
 SMOKE_PARTITIONS="${SMOKE_PARTITIONS:-2}"
 SMOKE_WORKERS="${SMOKE_WORKERS:-4}"
 SMOKE_EXISTING_PARTITION_BEHAVIOR="${SMOKE_EXISTING_PARTITION_BEHAVIOR:-overwrite}"
+SMOKE_BUILD_IMAGE="${SMOKE_BUILD_IMAGE:-true}"
 TMP_CONFIG="${TMP_CONFIG:-${REPO_DIR}/config.smoke.yaml}"
 
 cd "${REPO_DIR}"
@@ -25,9 +26,35 @@ case "${SMOKE_EXISTING_PARTITION_BEHAVIOR}" in
     ;;
 esac
 
+if [ "${SMOKE_EXISTING_PARTITION_BEHAVIOR}" = "overwrite" ]; then
+  LEGACY_SKIP_EXISTING="false"
+else
+  LEGACY_SKIP_EXISTING="true"
+fi
+
+# Keep behavior deterministic across both new and legacy code paths.
+if grep -q '^    existing_partition_behavior:' "${TMP_CONFIG}"; then
+  sed -i "s/^    existing_partition_behavior: .*/    existing_partition_behavior: \"${SMOKE_EXISTING_PARTITION_BEHAVIOR}\"/" "${TMP_CONFIG}"
+else
+  sed -i "/^    parallel_workers:/a\\    existing_partition_behavior: \"${SMOKE_EXISTING_PARTITION_BEHAVIOR}\"" "${TMP_CONFIG}"
+fi
+
+if grep -q '^    skip_existing:' "${TMP_CONFIG}"; then
+  sed -i "s/^    skip_existing: .*/    skip_existing: ${LEGACY_SKIP_EXISTING}/" "${TMP_CONFIG}"
+else
+  sed -i "/^    existing_partition_behavior:/a\\    skip_existing: ${LEGACY_SKIP_EXISTING}" "${TMP_CONFIG}"
+fi
+
 trap 'rm -f "${TMP_CONFIG}"' EXIT
 
 echo "Smoke test partition behavior: ${SMOKE_EXISTING_PARTITION_BEHAVIOR}"
+echo "Effective GBIF processing config in ${TMP_CONFIG}:"
+grep -nE 'existing_partition_behavior|skip_existing|max_partitions|parallel_workers' "${TMP_CONFIG}"
+
+if [ "${SMOKE_BUILD_IMAGE}" = "true" ]; then
+  echo "Building Docker image: ${IMAGE_TAG}"
+  docker build -t "${IMAGE_TAG}" .
+fi
 
 docker run --rm \
   -e "HOME=${HOME}" \

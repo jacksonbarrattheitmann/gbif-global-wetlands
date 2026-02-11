@@ -237,6 +237,8 @@ Optional overrides:
 
 ```bash
 SMOKE_PARTITIONS=3 SMOKE_WORKERS=6 SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite scripts/local/smoke_test_pipeline.sh
+# Skip image rebuild if unchanged:
+SMOKE_BUILD_IMAGE=false scripts/local/smoke_test_pipeline.sh
 ```
 
 ## Monitoring from Terminal
