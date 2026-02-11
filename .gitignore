@@ -216,7 +216,7 @@ pipeline.log
 *.tiff
 data/
 wetlands_data/
-outputs/*.csv
+outputs/species_wetland_counts_2020-2022.csv
 outputs/species_wetland_counts_2000-2024
 intermediate/
 temp/
