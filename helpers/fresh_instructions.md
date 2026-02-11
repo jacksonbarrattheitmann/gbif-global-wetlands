@@ -1,7 +1,7 @@
 # Project instructions
 
 ## Background
-This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2022) with the Zhang et al. (2023) global wetlands dataset. The goal is to identify which species observations occur in wetland habitats and summarize species' wetland vs. non-wetland habitat use patterns.
+This project analyzes global biodiversity patterns in wetlands by intersecting GBIF occurrence data (2000-2024) with the Zhang et al. (2023) global wetlands dataset. The goal is to identify which species observations occur in wetland habitats and summarize species' wetland vs. non-wetland habitat use patterns.
 
 ## Documentation Structure
 

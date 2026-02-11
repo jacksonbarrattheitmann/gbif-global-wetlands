@@ -217,6 +217,7 @@ pipeline.log
 data/
 wetlands_data/
 outputs/*.csv
+outputs/species_wetland_counts_2000-2024
 intermediate/
 temp/
 checkpoint_*.parquet

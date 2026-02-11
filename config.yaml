@@ -16,7 +16,7 @@ local_storage:
 # GBIF Data Configuration (public bucket remains online)
 gbif:
   bucket: "gbif-open-data-ap-southeast-2"
-  snapshot_date: "2024-12-01"
+  snapshot_date: "2026-02-01"
   base_path: "occurrence/2024-12-01/occurrence.parquet"
 
   filters:
@@ -93,7 +93,7 @@ processing:
     rebuild: false
 
   gbif_processing:
-    parallel_workers: 16
+    parallel_workers: 10
     existing_partition_behavior: "skip"  # valid values: overwrite, skip
     max_partitions: null
     start_method: "fork"
