@@ -120,7 +120,7 @@ logging:
 
 # Performance tuning and memory guidance
 performance:
-  raster_cache_max_gb: 16
+  raster_cache_max_gb: 6
   wetlands_cog_translate_cache_gb: 128
   gbif_summary_dtype: "int64"
   notes:

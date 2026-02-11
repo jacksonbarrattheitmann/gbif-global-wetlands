@@ -175,6 +175,29 @@ Build image:
 docker build -t gbif-wetlands .
 ```
 
+If `docker run` fails with an error like:
+- `... error mounting ".../config.yaml" ... not a directory ... Are you trying to mount a directory onto a file ...`
+
+this usually means the host-side config path is wrong (often `ROOT_DIR` is unset/empty, so Docker tries to mount `/gbif-global-wetlands/config.yaml`).
+
+Quick checks/fixes:
+
+```bash
+# Ensure ROOT_DIR is set for this shell
+export ROOT_DIR=$HOME/gbif_global_wetlands
+
+# Confirm host path exists and is a file
+ls -l "${ROOT_DIR}/gbif-global-wetlands/config.yaml"
+
+# Optional: inspect accidental root-level path from bad ROOT_DIR expansion
+ls -ld /gbif-global-wetlands /gbif-global-wetlands/config.yaml 2>/dev/null || true
+
+# Optional: use an absolute config file path from current repo dir
+CONFIG_MOUNT="$(pwd)/config.yaml:/app/config.yaml:ro"
+# then replace the config mount in docker run with:
+#   -v "${CONFIG_MOUNT}"
+```
+
 Run full pipeline:
 
 ```bash
