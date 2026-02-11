@@ -178,6 +178,7 @@ Run full pipeline:
 
 ```bash
 docker run --rm \
+  -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \
@@ -189,6 +190,7 @@ Run by stage:
 ```bash
 # Step 1: Reuse or rebuild wetlands COG (based on rebuild flag)
 docker run --rm \
+  -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \
@@ -196,6 +198,7 @@ docker run --rm \
 
 # Step 2: GBIF processing (reads GBIF from public S3, writes summaries locally)
 docker run --rm \
+  -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \
@@ -203,6 +206,7 @@ docker run --rm \
 
 # Step 3: Aggregate local partition summaries into local final outputs
 docker run --rm \
+  -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \

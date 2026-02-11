@@ -28,6 +28,7 @@ docker build -t "${IMAGE_TAG}" .
 
 echo "[6/6] Smoke-check wetlands stage should skip COG rebuild (rebuild=false)"
 docker run --rm \
+  -e "HOME=${HOME}" \
   -v "${DATA_DIR}:${DATA_DIR}" \
   -v "${REPO_DIR}/config.yaml:/app/config.yaml" \
   "${IMAGE_TAG}" \

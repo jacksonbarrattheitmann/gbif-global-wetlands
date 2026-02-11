@@ -19,6 +19,7 @@ sed -i "s/^    parallel_workers: .*/    parallel_workers: ${SMOKE_WORKERS}/" "${
 trap 'rm -f "${TMP_CONFIG}"' EXIT
 
 docker run --rm \
+  -e "HOME=${HOME}" \
   -v "${DATA_DIR}:${DATA_DIR}" \
   -v "${TMP_CONFIG}:/app/config.yaml" \
   "${IMAGE_TAG}" \
