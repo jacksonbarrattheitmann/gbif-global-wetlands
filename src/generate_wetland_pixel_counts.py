@@ -40,7 +40,10 @@ def _apply_nodata_fallback(values: np.ndarray, nodata: float | int | None, fallb
     return output.astype(np.int64, copy=False)
 
 
-def count_wetland_pixels_by_ecoregion(config: Dict[str, Any]) -> pd.DataFrame:
+def count_wetland_pixels_by_ecoregion(
+    config: Dict[str, Any],
+    max_windows: int | None = None,
+) -> pd.DataFrame:
     """
     Count wetland pixels by ecoregion from local raster products.
     """
@@ -71,6 +74,8 @@ def count_wetland_pixels_by_ecoregion(config: Dict[str, Any]) -> pd.DataFrame:
         f"Counting wetland classes {wetland_classes} using "
         f"{wetlands_path.name} and {ecoregion_path.name}"
     )
+    if max_windows is not None:
+        logger.info(f"Window processing limit enabled: first {max_windows} raster windows")
 
     with rasterio.open(wetlands_path) as wetland_ds, rasterio.open(ecoregion_path) as ecoregion_ds:
         with WarpedVRT(
@@ -82,6 +87,10 @@ def count_wetland_pixels_by_ecoregion(config: Dict[str, Any]) -> pd.DataFrame:
             resampling=Resampling.nearest,
         ) as ecoregion_vrt:
             for window_idx, (_, window) in enumerate(wetland_ds.block_windows(1), start=1):
+                if max_windows is not None and window_idx > max_windows:
+                    logger.info(f"Reached max_windows={max_windows}. Stopping early.")
+                    break
+
                 wetland_arr = wetland_ds.read(1, window=window)
                 mask = np.isin(wetland_arr, class_values)
                 if not np.any(mask):
@@ -131,7 +140,7 @@ def save_counts(config: Dict[str, Any], counts_df: pd.DataFrame) -> Path:
     return output_path
 
 
-def main(config_path: str = "config.yaml") -> None:
+def main(config_path: str = "config.yaml", max_windows: int | None = None) -> None:
     """
     Run raster-only wetland pixel count analysis.
     """
@@ -143,7 +152,10 @@ def main(config_path: str = "config.yaml") -> None:
     logger.info("WETLAND PIXEL COUNTS BY ECOREGION")
     logger.info("=" * 80)
 
-    counts_df = count_wetland_pixels_by_ecoregion(config)
+    if max_windows is not None and max_windows <= 0:
+        raise ValueError("max_windows must be a positive integer when provided.")
+
+    counts_df = count_wetland_pixels_by_ecoregion(config, max_windows=max_windows)
     output_path = save_counts(config, counts_df)
 
     logger.info(f"Wetland pixel counts saved locally at {output_path}")
@@ -160,5 +172,11 @@ if __name__ == "__main__":
         default="config.yaml",
         help="Path to configuration file (default: config.yaml)",
     )
+    parser.add_argument(
+        "--max-windows",
+        type=int,
+        default=None,
+        help="Optional cap on number of raster windows to process (smoke-test helper).",
+    )
     args = parser.parse_args()
-    main(args.config)
+    main(args.config, max_windows=args.max_windows)

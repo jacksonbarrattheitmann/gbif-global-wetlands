@@ -8,6 +8,7 @@ IMAGE_TAG="${IMAGE_TAG:-gbif-wetlands}"
 SMOKE_PARTITIONS="${SMOKE_PARTITIONS:-2}"
 SMOKE_WORKERS="${SMOKE_WORKERS:-4}"
 SMOKE_EXISTING_PARTITION_BEHAVIOR="${SMOKE_EXISTING_PARTITION_BEHAVIOR:-overwrite}"
+SMOKE_WETLAND_PIXEL_MAX_WINDOWS="${SMOKE_WETLAND_PIXEL_MAX_WINDOWS:-6}"
 SMOKE_BUILD_IMAGE="${SMOKE_BUILD_IMAGE:-true}"
 TMP_CONFIG="${TMP_CONFIG:-${REPO_DIR}/config.smoke.yaml}"
 
@@ -48,6 +49,7 @@ fi
 trap 'rm -f "${TMP_CONFIG}"' EXIT
 
 echo "Smoke test partition behavior: ${SMOKE_EXISTING_PARTITION_BEHAVIOR}"
+echo "Smoke test wetland pixel max windows: ${SMOKE_WETLAND_PIXEL_MAX_WINDOWS}"
 echo "Effective GBIF processing config in ${TMP_CONFIG}:"
 grep -nE 'existing_partition_behavior|skip_existing|max_partitions|parallel_workers' "${TMP_CONFIG}"
 
@@ -83,7 +85,7 @@ docker run --rm \
   -v "${DATA_DIR}:${DATA_DIR}" \
   -v "${TMP_CONFIG}:/app/config.yaml" \
   "${IMAGE_TAG}" \
-  python3 src/generate_wetland_pixel_counts.py --config config.yaml
+  python3 src/generate_wetland_pixel_counts.py --config config.yaml --max-windows "${SMOKE_WETLAND_PIXEL_MAX_WINDOWS}"
 
 if [ ! -f "${DATA_DIR}/outputs/wetland_pixel_count.csv" ]; then
   echo "Smoke test failed: missing ${DATA_DIR}/outputs/wetland_pixel_count.csv"
