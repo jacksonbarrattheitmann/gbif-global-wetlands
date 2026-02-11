@@ -236,7 +236,7 @@ raster-only wetland pixel count analysis.
 Optional overrides:
 
 ```bash
-SMOKE_PARTITIONS=3 SMOKE_WORKERS=6 scripts/local/smoke_test_pipeline.sh
+SMOKE_PARTITIONS=3 SMOKE_WORKERS=6 SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite scripts/local/smoke_test_pipeline.sh
 ```
 
 ## Monitoring from Terminal
@@ -300,6 +300,7 @@ total_wetland_pixels
 - `processing.gbif_processing.existing_partition_behavior` controls existing partition handling:
 - Use `"overwrite"` to refresh existing partition summaries in place.
 - Use `"skip"` to resume and process only missing partition summaries.
+- `scripts/local/smoke_test_pipeline.sh` defaults to `SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite` and passes that as a runtime override.
 - GBIF filters include `year: 2000-2024` and `coordinateuncertaintyinmeters < 500`.
 
 ## References

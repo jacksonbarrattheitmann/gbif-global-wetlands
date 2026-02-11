@@ -94,7 +94,7 @@ processing:
 
   gbif_processing:
     parallel_workers: 20
-    existing_partition_behavior: "overwrite"  # valid values: overwrite, skip
+    existing_partition_behavior: "skip"  # valid values: overwrite, skip
     max_partitions: null
     start_method: "fork"
     max_tasks_per_worker: null

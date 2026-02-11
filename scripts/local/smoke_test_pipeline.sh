@@ -7,6 +7,7 @@ DATA_DIR="${DATA_DIR:-${ROOT_DIR}/data}"
 IMAGE_TAG="${IMAGE_TAG:-gbif-wetlands}"
 SMOKE_PARTITIONS="${SMOKE_PARTITIONS:-2}"
 SMOKE_WORKERS="${SMOKE_WORKERS:-4}"
+SMOKE_EXISTING_PARTITION_BEHAVIOR="${SMOKE_EXISTING_PARTITION_BEHAVIOR:-overwrite}"
 TMP_CONFIG="${TMP_CONFIG:-${REPO_DIR}/config.smoke.yaml}"
 
 cd "${REPO_DIR}"
@@ -15,12 +16,22 @@ cp config.yaml "${TMP_CONFIG}"
 # Keep existing COG and limit GBIF scope for smoke test.
 sed -i "s/^    max_partitions: .*/    max_partitions: ${SMOKE_PARTITIONS}/" "${TMP_CONFIG}"
 sed -i "s/^    parallel_workers: .*/    parallel_workers: ${SMOKE_WORKERS}/" "${TMP_CONFIG}"
-sed -i "s/^    existing_partition_behavior: .*/    existing_partition_behavior: \"overwrite\"/" "${TMP_CONFIG}"
+
+case "${SMOKE_EXISTING_PARTITION_BEHAVIOR}" in
+  overwrite|skip) ;;
+  *)
+    echo "Invalid SMOKE_EXISTING_PARTITION_BEHAVIOR='${SMOKE_EXISTING_PARTITION_BEHAVIOR}'. Use 'overwrite' or 'skip'."
+    exit 1
+    ;;
+esac
 
 trap 'rm -f "${TMP_CONFIG}"' EXIT
 
+echo "Smoke test partition behavior: ${SMOKE_EXISTING_PARTITION_BEHAVIOR}"
+
 docker run --rm \
   -e "HOME=${HOME}" \
+  -e "GBIF_EXISTING_PARTITION_BEHAVIOR=${SMOKE_EXISTING_PARTITION_BEHAVIOR}" \
   -v "${DATA_DIR}:${DATA_DIR}" \
   -v "${TMP_CONFIG}:/app/config.yaml" \
   "${IMAGE_TAG}" \
@@ -41,6 +52,7 @@ fi
 echo "Running raster-only wetland pixel count analysis"
 docker run --rm \
   -e "HOME=${HOME}" \
+  -e "GBIF_EXISTING_PARTITION_BEHAVIOR=${SMOKE_EXISTING_PARTITION_BEHAVIOR}" \
   -v "${DATA_DIR}:${DATA_DIR}" \
   -v "${TMP_CONFIG}:/app/config.yaml" \
   "${IMAGE_TAG}" \

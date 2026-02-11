@@ -342,13 +342,21 @@ def get_existing_partition_behavior(config: Dict[str, Any]) -> str:
     Returns:
         "skip" or "overwrite"
     """
-    gbif_processing_cfg = config['processing']['gbif_processing']
-    behavior = gbif_processing_cfg.get('existing_partition_behavior')
+    env_behavior = os.getenv('GBIF_EXISTING_PARTITION_BEHAVIOR')
+    if env_behavior is not None and str(env_behavior).strip():
+        behavior = str(env_behavior).strip().lower()
+        logger.info(
+            "Using existing partition behavior override from "
+            f"GBIF_EXISTING_PARTITION_BEHAVIOR='{behavior}'"
+        )
+    else:
+        gbif_processing_cfg = config['processing']['gbif_processing']
+        behavior = gbif_processing_cfg.get('existing_partition_behavior')
 
-    # Backwards compatibility with prior boolean config.
-    if behavior is None:
-        skip_existing = gbif_processing_cfg.get('skip_existing', True)
-        behavior = 'skip' if skip_existing else 'overwrite'
+        # Backwards compatibility with prior boolean config.
+        if behavior is None:
+            skip_existing = gbif_processing_cfg.get('skip_existing', True)
+            behavior = 'skip' if skip_existing else 'overwrite'
 
     behavior = str(behavior).strip().lower()
     if behavior not in {'skip', 'overwrite'}:

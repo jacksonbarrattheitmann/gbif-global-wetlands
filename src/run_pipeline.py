@@ -8,6 +8,7 @@ This script orchestrates the raster-based GBIF wetlands analysis pipeline:
 """
 
 import argparse
+import os
 import sys
 from datetime import datetime
 from loguru import logger
@@ -70,6 +71,9 @@ def run_pipeline(config_path: str = "config.yaml",
             "  Existing partition behavior: "
             f"{config['processing']['gbif_processing'].get('existing_partition_behavior', 'skip')}"
         )
+        env_behavior = os.getenv('GBIF_EXISTING_PARTITION_BEHAVIOR')
+        if env_behavior:
+            logger.info(f"  Existing partition behavior override (env): {env_behavior}")
         logger.info(
             f"  Partition summary format: {config['outputs']['partition_summary_format']}"
         )
