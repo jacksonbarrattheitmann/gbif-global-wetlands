@@ -10,6 +10,7 @@ import argparse
 import atexit
 import gc
 import os
+import re
 import sys
 import multiprocessing as mp
 from pathlib import Path
@@ -376,9 +377,8 @@ def save_partition_summary(
     Persist partition summary locally.
     """
     local_dir = ensure_directory(config['local_storage']['gbif_summary_dir'])
-    prefix = config['outputs']['partition_summary_prefix']
     fmt = config['outputs']['partition_summary_format']
-    filename = f"{prefix}{partition_idx:05d}.{fmt}"
+    filename = _partition_summary_filename(partition_idx, config)
     local_path = local_dir / filename
 
     if fmt == 'parquet':
@@ -393,11 +393,113 @@ def save_partition_summary(
 
 def partition_summary_exists(partition_idx: int, config: Dict[str, Any]) -> bool:
     """Check if a partition summary already exists locally."""
-    prefix = config['outputs']['partition_summary_prefix']
-    fmt = config['outputs']['partition_summary_format']
-    filename = f"{prefix}{partition_idx:05d}.{fmt}"
+    filename = _partition_summary_filename(partition_idx, config)
     local_dir = Path(config['local_storage']['gbif_summary_dir'])
     return (local_dir / filename).exists()
+
+
+def _partition_summary_filename(partition_idx: int, config: Dict[str, Any]) -> str:
+    """Build a deterministic partition summary filename."""
+    prefix = config['outputs']['partition_summary_prefix']
+    fmt = config['outputs']['partition_summary_format']
+    return f"{prefix}{partition_idx:05d}.{fmt}"
+
+
+def _list_local_partition_summary_indices(
+    config: Dict[str, Any],
+) -> Tuple[List[int], List[str]]:
+    """
+    Return parsed partition indices from local summary files plus non-standard filenames.
+    """
+    summary_dir = Path(config['local_storage']['gbif_summary_dir'])
+    prefix = config['outputs']['partition_summary_prefix']
+    fmt = config['outputs']['partition_summary_format']
+
+    # Accepts zero-padded and non-padded numeric index values.
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)\.{re.escape(fmt)}$")
+    parsed_indices: List[int] = []
+    unparsed_files: List[str] = []
+
+    for summary_path in sorted(summary_dir.glob(f"{prefix}*.{fmt}")):
+        match = pattern.match(summary_path.name)
+        if not match:
+            unparsed_files.append(summary_path.name)
+            continue
+        parsed_indices.append(int(match.group(1)))
+
+    deduped_indices = sorted(set(parsed_indices))
+    return deduped_indices, unparsed_files
+
+
+def log_partition_summary_coverage(
+    config: Dict[str, Any],
+    total_partitions: int,
+    total_processed: int,
+    total_skipped: int,
+    total_empty: int,
+) -> None:
+    """
+    Log non-fatal partition-summary coverage diagnostics.
+    """
+    local_indices, unparsed_files = _list_local_partition_summary_indices(config)
+    local_index_set = set(local_indices)
+    expected_index_set = set(range(1, total_partitions + 1))
+
+    matching_indices = sorted(expected_index_set & local_index_set)
+    missing_indices = sorted(expected_index_set - local_index_set)
+    unexpected_indices = sorted(local_index_set - expected_index_set)
+
+    partition_accounting_total = total_processed + total_skipped + total_empty
+
+    logger.info("=" * 80)
+    logger.info("PARTITION SUMMARY COVERAGE REPORT")
+    logger.info("=" * 80)
+    logger.info(f"GBIF partitions listed: {total_partitions}")
+    logger.info(
+        "Partition accounting (processed + skipped + empty): "
+        f"{partition_accounting_total}"
+    )
+    if partition_accounting_total != total_partitions:
+        logger.warning(
+            "Partition accounting does not match GBIF partition count "
+            f"({partition_accounting_total} vs {total_partitions})."
+        )
+
+    logger.info(
+        "Local partition summaries found (matching pattern): "
+        f"{len(local_index_set)}"
+    )
+    logger.info(f"Matching partition indices: {len(matching_indices)}")
+    logger.info(f"Missing partition summaries: {len(missing_indices)}")
+    if missing_indices:
+        sample_missing = [
+            _partition_summary_filename(idx, config) for idx in missing_indices[:10]
+        ]
+        logger.warning(
+            "Missing summary file examples: "
+            + ", ".join(sample_missing)
+        )
+
+    logger.info(f"Unexpected partition summaries: {len(unexpected_indices)}")
+    if unexpected_indices:
+        sample_unexpected = [
+            _partition_summary_filename(idx, config) for idx in unexpected_indices[:10]
+        ]
+        logger.warning(
+            "Unexpected summary file examples: "
+            + ", ".join(sample_unexpected)
+        )
+
+    if unparsed_files:
+        logger.warning(
+            f"Summary files with non-standard names: {len(unparsed_files)} "
+            f"(examples: {', '.join(unparsed_files[:10])})"
+        )
+
+    logger.info(
+        "Note: partitions with no data post-filter do not write summary files. "
+        f"This run recorded {total_empty} empty partition(s)."
+    )
 
 
 def _process_partition_worker(args: Tuple[int, str]) -> Tuple[bool, bool]:
@@ -581,6 +683,13 @@ def process_partitions(config: Dict[str, Any]) -> None:
     logger.info(f"Partitions processed: {total_processed}")
     logger.info(f"Partitions skipped (existing summaries): {total_skipped}")
     logger.info(f"Partitions with no data post-filter: {total_empty}")
+    log_partition_summary_coverage(
+        config=config,
+        total_partitions=total_partitions,
+        total_processed=total_processed,
+        total_skipped=total_skipped,
+        total_empty=total_empty,
+    )
 
 
 def main(config_path: str = "config.yaml") -> None:
