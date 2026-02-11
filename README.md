@@ -186,6 +186,26 @@ docker run --rm \
   python3 src/run_pipeline.py --config config.yaml
 ```
 
+Optional: run full pipeline in background (`-d`):
+
+```bash
+docker run -d --name gbif-wetlands-run \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/run_pipeline.py --config config.yaml
+
+# Follow container logs
+docker logs -f gbif-wetlands-run
+
+# Stop if needed
+docker stop gbif-wetlands-run
+
+# Remove container record after exit/stop
+docker rm gbif-wetlands-run
+```
+
 Run by stage:
 
 ```bash
@@ -243,7 +263,7 @@ SMOKE_BUILD_IMAGE=false scripts/local/smoke_test_pipeline.sh
 SMOKE_WETLAND_PIXEL_MAX_WINDOWS=6 scripts/local/smoke_test_pipeline.sh
 ```
 
-## Monitoring from Terminal
+## Monitoring from Terminal (Background Runs)
 
 Recommended in SSH sessions:
 
@@ -251,23 +271,70 @@ Recommended in SSH sessions:
 tmux new -s gbif
 ```
 
-Useful commands:
+Use these checks while the detached container is running.
+
+1. Container status and terminal output peek
 
 ```bash
-# Running containers
-docker ps
+# Confirm container is running
+docker ps --filter name=gbif-wetlands-run
 
-# Live CPU/RAM monitoring
+# Peek at recent terminal output
+docker logs --tail 100 gbif-wetlands-run
+
+# Stream terminal output continuously
+docker logs -f gbif-wetlands-run
+```
+
+2. Pipeline log progress (written to local disk)
+
+```bash
+# Follow structured pipeline log
+tail -n 100 -f ${ROOT_DIR}/data/logs/pipeline.log
+
+# Quick status summary from recent log lines
+grep -E "Found [0-9]+ GBIF partitions to process|Partitions processed|PIPELINE COMPLETED SUCCESSFULLY|PIPELINE FAILED" \
+  ${ROOT_DIR}/data/logs/pipeline.log | tail -n 20
+```
+
+3. Progress by generated artifacts
+
+```bash
+# Count partition summaries written so far
+find ${ROOT_DIR}/data/intermediate/gbif_summaries -maxdepth 1 -type f -name 'gbif_partition_summary_*' | wc -l
+
+# Count yearly species outputs generated so far
+find ${ROOT_DIR}/data/outputs -maxdepth 1 -type f -name 'species_wetland_counts_*.csv' | wc -l
+
+# Check raster-only output file
+ls -lh ${ROOT_DIR}/data/outputs/wetland_pixel_count.csv
+```
+
+4. System resource monitoring (whole machine + container)
+
+```bash
+# Whole-system CPU/RAM
 htop
+free -h
+vmstat 1
 
-# Tail pipeline log
-tail -f ${ROOT_DIR}/data/logs/pipeline.log
+# Container resource snapshot
+docker stats --no-stream gbif-wetlands-run
 
-# Check generated summaries
-ls -lh ${ROOT_DIR}/data/intermediate/gbif_summaries | head
+# Disk capacity and growth
+df -h ${ROOT_DIR}/data
+du -sh ${ROOT_DIR}/data/intermediate/gbif_summaries
+du -sh ${ROOT_DIR}/data/outputs
+```
 
-# Check final outputs
-ls -lh ${ROOT_DIR}/data/outputs
+5. Completion / failure checks
+
+```bash
+# Exit code and completion status
+docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} finished={{.State.FinishedAt}}' gbif-wetlands-run
+
+# Confirm final success/failure message
+docker logs --tail 200 gbif-wetlands-run | grep -E "PIPELINE COMPLETED SUCCESSFULLY|PIPELINE FAILED"
 ```
 
 ## Output Schema
