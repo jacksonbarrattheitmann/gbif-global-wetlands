@@ -7,7 +7,7 @@ DATA_DIR="${DATA_DIR:-${ROOT_DIR}/data}"
 IMAGE_TAG="${IMAGE_TAG:-gbif-wetlands}"
 
 echo "[1/6] Check required commands"
-for cmd in git docker aws python3 gdalinfo gdalbuildvrt gdal_translate tmux; do
+for cmd in git docker aws python3 gdalinfo gdalbuildvrt gdal_translate gdal_proximity.py tmux; do
   command -v "$cmd" >/dev/null || { echo "Missing command: $cmd"; exit 1; }
 done
 docker info >/dev/null

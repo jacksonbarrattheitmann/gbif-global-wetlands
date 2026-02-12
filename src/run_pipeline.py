@@ -3,8 +3,10 @@ Main Pipeline Orchestration Script
 
 This script orchestrates the raster-based GBIF wetlands analysis pipeline:
 1. Prepare wetlands COG (download, mosaic, and convert to Cloud-Optimized GeoTIFF)
-2. Process GBIF partitions with raster sampling to build per-species summaries
-3. Aggregate partition summaries into a global per-species statistics file
+2. Prepare wetlands sensitivity proximity COG for buffered wetland analysis
+3. Process GBIF partitions with raster sampling to build per-species summaries
+4. Process GBIF partitions with sensitivity proximity sampling
+5. Aggregate partition summaries into global output files
 """
 
 import argparse
@@ -16,22 +18,32 @@ import traceback
 
 from utils import load_config, setup_logging, validate_config
 import prepare_wetlands_cog
+import prepare_wetland_sensitivity_cog
 import process_gbif
+import process_gbif_sensitivity
 import generate_outputs
 
 
 def run_pipeline(config_path: str = "config.yaml",
                  skip_wetland_processing: bool = False,
+                 skip_wetland_sensitivity_preparation: bool = False,
                  skip_gbif_processing: bool = False,
-                 skip_output_generation: bool = False):
+                 skip_gbif_sensitivity_processing: bool = False,
+                 skip_output_generation: bool = False,
+                 skip_main_output_generation: bool = False,
+                 skip_sensitivity_output_generation: bool = False):
     """
     Run the complete analysis pipeline
 
     Args:
         config_path: Path to configuration file
         skip_wetland_processing: Skip wetlands COG preparation step
+        skip_wetland_sensitivity_preparation: Skip sensitivity proximity COG preparation step
         skip_gbif_processing: Skip GBIF processing step
-        skip_output_generation: Skip output generation step
+        skip_gbif_sensitivity_processing: Skip GBIF sensitivity processing step
+        skip_output_generation: Skip all output generation
+        skip_main_output_generation: Skip main output generation
+        skip_sensitivity_output_generation: Skip sensitivity output generation
     """
     start_time = datetime.now()
 
@@ -59,6 +71,7 @@ def run_pipeline(config_path: str = "config.yaml",
         logger.info(f"  GBIF source bucket: {config['gbif']['bucket']}")
         logger.info(f"  GBIF snapshot: {config['gbif'].get('snapshot_date')}")
         logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
+        logger.info(f"  Sensitivity enabled: {config.get('sensitivity', {}).get('enabled', True)}")
 
         if not config['wetlands']['process_all']:
             tile_folders = config['wetlands'].get('tile_folders', [])
@@ -99,14 +112,14 @@ def run_pipeline(config_path: str = "config.yaml",
             logger.info("STEP 1: WETLAND COG PREPARATION - SKIPPED")
             logger.info("=" * 80)
 
-        # Step 2: Process GBIF partitions with raster sampling
-        if not skip_gbif_processing:
+        # Step 2: Prepare sensitivity proximity COG
+        if not skip_wetland_sensitivity_preparation:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: GBIF RASTER SAMPLING")
+            logger.info("STEP 2: WETLAND SENSITIVITY PROXIMITY COG PREPARATION")
             logger.info("=" * 80)
 
             try:
-                process_gbif.main(config_path)
+                prepare_wetland_sensitivity_cog.main(config_path)
                 logger.info("Step 2 completed successfully")
             except Exception as e:
                 logger.error(f"Step 2 failed: {str(e)}")
@@ -114,17 +127,17 @@ def run_pipeline(config_path: str = "config.yaml",
                 raise
         else:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: GBIF RASTER SAMPLING - SKIPPED")
+            logger.info("STEP 2: WETLAND SENSITIVITY PROXIMITY COG PREPARATION - SKIPPED")
             logger.info("=" * 80)
 
-        # Step 3: Aggregate global summary
-        if not skip_output_generation:
+        # Step 3: Process GBIF partitions with raster sampling
+        if not skip_gbif_processing:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: GLOBAL SPECIES SUMMARY")
+            logger.info("STEP 3: GBIF RASTER SAMPLING")
             logger.info("=" * 80)
 
             try:
-                generate_outputs.main(config_path)
+                process_gbif.main(config_path)
                 logger.info("Step 3 completed successfully")
             except Exception as e:
                 logger.error(f"Step 3 failed: {str(e)}")
@@ -132,7 +145,47 @@ def run_pipeline(config_path: str = "config.yaml",
                 raise
         else:
             logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: GLOBAL SPECIES SUMMARY - SKIPPED")
+            logger.info("STEP 3: GBIF RASTER SAMPLING - SKIPPED")
+            logger.info("=" * 80)
+
+        # Step 4: Process GBIF partitions for sensitivity analysis
+        if not skip_gbif_sensitivity_processing:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 4: GBIF SENSITIVITY RASTER SAMPLING")
+            logger.info("=" * 80)
+
+            try:
+                process_gbif_sensitivity.main(config_path)
+                logger.info("Step 4 completed successfully")
+            except Exception as e:
+                logger.error(f"Step 4 failed: {str(e)}")
+                logger.error(traceback.format_exc())
+                raise
+        else:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 4: GBIF SENSITIVITY RASTER SAMPLING - SKIPPED")
+            logger.info("=" * 80)
+
+        # Step 5: Aggregate global summaries
+        if not skip_output_generation:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 5: GLOBAL SUMMARY OUTPUT GENERATION")
+            logger.info("=" * 80)
+
+            try:
+                generate_outputs.main(
+                    config_path,
+                    skip_main=skip_main_output_generation,
+                    skip_sensitivity=skip_sensitivity_output_generation,
+                )
+                logger.info("Step 5 completed successfully")
+            except Exception as e:
+                logger.error(f"Step 5 failed: {str(e)}")
+                logger.error(traceback.format_exc())
+                raise
+        else:
+            logger.info("\n" + "=" * 80)
+            logger.info("STEP 5: GLOBAL SUMMARY OUTPUT GENERATION - SKIPPED")
             logger.info("=" * 80)
 
         # Pipeline complete
@@ -178,11 +231,13 @@ Examples:
   python run_pipeline.py --skip-wetland-processing
 
   # Run only output generation (assumes prior steps completed)
-  python run_pipeline.py --skip-wetland-processing --skip-gbif-processing
+  python run_pipeline.py --skip-wetland-processing --skip-wetland-sensitivity-preparation --skip-gbif-processing --skip-gbif-sensitivity-processing
 
   # Run individual steps
   python prepare_wetlands_cog.py --config config.yaml
+  python prepare_wetland_sensitivity_cog.py --config config.yaml
   python process_gbif.py --config config.yaml
+  python process_gbif_sensitivity.py --config config.yaml
   python generate_outputs.py --config config.yaml
         """
     )
@@ -207,9 +262,33 @@ Examples:
     )
 
     parser.add_argument(
+        "--skip-wetland-sensitivity-preparation",
+        action="store_true",
+        help="Skip wetland sensitivity proximity COG preparation step"
+    )
+
+    parser.add_argument(
+        "--skip-gbif-sensitivity-processing",
+        action="store_true",
+        help="Skip GBIF sensitivity processing step (use existing sensitivity summaries)"
+    )
+
+    parser.add_argument(
         "--skip-output-generation",
         action="store_true",
-        help="Skip final aggregation step"
+        help="Skip all final aggregation/output generation steps"
+    )
+
+    parser.add_argument(
+        "--skip-main-output-generation",
+        action="store_true",
+        help="Skip main class-level output aggregation"
+    )
+
+    parser.add_argument(
+        "--skip-sensitivity-output-generation",
+        action="store_true",
+        help="Skip sensitivity output aggregation"
     )
 
     args = parser.parse_args()
@@ -218,8 +297,12 @@ Examples:
     exit_code = run_pipeline(
         config_path=args.config,
         skip_wetland_processing=args.skip_wetland_processing,
+        skip_wetland_sensitivity_preparation=args.skip_wetland_sensitivity_preparation,
         skip_gbif_processing=args.skip_gbif_processing,
-        skip_output_generation=args.skip_output_generation
+        skip_gbif_sensitivity_processing=args.skip_gbif_sensitivity_processing,
+        skip_output_generation=args.skip_output_generation,
+        skip_main_output_generation=args.skip_main_output_generation,
+        skip_sensitivity_output_generation=args.skip_sensitivity_output_generation,
     )
 
     sys.exit(exit_code)

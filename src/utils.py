@@ -344,6 +344,54 @@ def validate_config(config: Dict[str, Any]) -> bool:
     if 'enabled' not in ecoregion_config:
         raise ValueError("Ecoregion configuration must include 'enabled'")
 
+    # Validate sensitivity config (optional section, enabled by default)
+    sensitivity_config = config.get('sensitivity', {})
+    sensitivity_enabled = sensitivity_config.get('enabled', True)
+    if sensitivity_enabled:
+        for sensitivity_path_field in (
+            'wetland_sensitivity_proximity_cog_path',
+            'gbif_sensitivity_summary_dir',
+        ):
+            if sensitivity_path_field not in local_storage:
+                raise ValueError(
+                    "Missing required local_storage config field for sensitivity analysis: "
+                    f"{sensitivity_path_field}"
+                )
+
+        buffer_pixels = sensitivity_config.get('buffer_pixels', [1, 3])
+        if not isinstance(buffer_pixels, list) or not buffer_pixels:
+            raise ValueError("sensitivity.buffer_pixels must be a non-empty list of positive integers")
+        parsed_buffer_pixels = []
+        for value in buffer_pixels:
+            parsed = int(value)
+            if parsed <= 0:
+                raise ValueError("sensitivity.buffer_pixels values must be positive integers")
+            parsed_buffer_pixels.append(parsed)
+        if len(set(parsed_buffer_pixels)) != len(parsed_buffer_pixels):
+            raise ValueError("sensitivity.buffer_pixels contains duplicate values")
+
+        proximity_nodata_value = sensitivity_config.get('proximity_nodata_value', 255)
+        parsed_nodata = int(proximity_nodata_value)
+        if parsed_nodata < 0 or parsed_nodata > 255:
+            raise ValueError("sensitivity.proximity_nodata_value must be between 0 and 255")
+
+        processing_cfg = config.get('processing', {})
+        if 'wetland_sensitivity_cog' not in processing_cfg:
+            raise ValueError("processing.wetland_sensitivity_cog is required when sensitivity is enabled")
+        if 'gbif_sensitivity_processing' not in processing_cfg:
+            raise ValueError("processing.gbif_sensitivity_processing is required when sensitivity is enabled")
+
+        outputs_cfg = config.get('outputs', {})
+        for output_key in (
+            'sensitivity_partition_summary_format',
+            'sensitivity_partition_summary_prefix',
+            'sensitivity_final_summary',
+        ):
+            if output_key not in outputs_cfg:
+                raise ValueError(
+                    f"outputs.{output_key} is required when sensitivity is enabled"
+                )
+
     # Validate GBIF partition behavior config (if provided)
     gbif_processing_cfg = config['processing'].get('gbif_processing', {})
     existing_behavior = gbif_processing_cfg.get('existing_partition_behavior')
@@ -354,6 +402,26 @@ def validate_config(config: Dict[str, Any]) -> bool:
                 "processing.gbif_processing.existing_partition_behavior must be "
                 "'skip' or 'overwrite'"
             )
+
+    gbif_sensitivity_cfg = config['processing'].get('gbif_sensitivity_processing', {})
+    sensitivity_existing_behavior = gbif_sensitivity_cfg.get('existing_partition_behavior')
+    if sensitivity_existing_behavior is not None:
+        behavior = str(sensitivity_existing_behavior).strip().lower()
+        if behavior not in {'skip', 'overwrite'}:
+            raise ValueError(
+                "processing.gbif_sensitivity_processing.existing_partition_behavior must be "
+                "'skip' or 'overwrite'"
+            )
+
+    # Validate output overwrite behavior knobs (if provided)
+    outputs_cfg = config['outputs']
+    for key in ('existing_output_behavior_main', 'existing_output_behavior_sensitivity'):
+        output_behavior = outputs_cfg.get(key)
+        if output_behavior is None:
+            continue
+        parsed_behavior = str(output_behavior).strip().lower()
+        if parsed_behavior not in {'skip', 'overwrite'}:
+            raise ValueError(f"outputs.{key} must be 'skip' or 'overwrite'")
 
     logger.info("Configuration validated successfully")
     return True

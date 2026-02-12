@@ -7,8 +7,10 @@ local_storage:
   wetlands_tile_dir: "${HOME}/gbif_global_wetlands/data/wetlands_data"
   wetlands_cog_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_global_cog.tif"
   wetlands_vrt_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_global_mosaic.vrt"
+  wetland_sensitivity_proximity_cog_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_sensitivity_proximity_px3_cog.tif"
   ecoregion_cog_path: "${HOME}/gbif_global_wetlands/data/ecoregion_data/resolve_ecoregion_2017.tif"
   gbif_summary_dir: "${HOME}/gbif_global_wetlands/data/intermediate/gbif_summaries"
+  gbif_sensitivity_summary_dir: "${HOME}/gbif_global_wetlands/data/intermediate/gbif_sensitivity_summaries"
   output_dir: "${HOME}/gbif_global_wetlands/data/outputs"
   log_dir: "${HOME}/gbif_global_wetlands/data/logs"
   temp_dir: "${HOME}/gbif_global_wetlands/data/tmp"
@@ -61,6 +63,14 @@ ecoregion:
   enabled: true
   fallback_value: -1
 
+# Sensitivity analysis configuration
+sensitivity:
+  enabled: true
+  buffer_pixels:
+    - 1
+    - 3
+  proximity_nodata_value: 255
+
 # Wetland Tile Configuration
 wetlands:
   process_all: true
@@ -92,7 +102,17 @@ processing:
   wetlands_cog:
     rebuild: false
 
+  wetland_sensitivity_cog:
+    rebuild: false
+
   gbif_processing:
+    parallel_workers: 10
+    existing_partition_behavior: "skip"  # valid values: overwrite, skip
+    max_partitions: null
+    start_method: "fork"
+    max_tasks_per_worker: null
+
+  gbif_sensitivity_processing:
     parallel_workers: 10
     existing_partition_behavior: "skip"  # valid values: overwrite, skip
     max_partitions: null
@@ -107,9 +127,14 @@ outputs:
   partition_summary_format: "parquet"
   partition_summary_prefix: "gbif_partition_summary_"
   final_species_summary: "species_wetland_counts.csv"
+  sensitivity_final_summary: "species_wetland_sensitivity_counts.csv"
   wetland_pixel_count_file: "wetland_pixel_count.csv"
   final_format: "csv"
   final_compression: null
+  sensitivity_partition_summary_format: "parquet"
+  sensitivity_partition_summary_prefix: "gbif_sensitivity_partition_summary_"
+  existing_output_behavior_main: "overwrite"  # valid values: overwrite, skip
+  existing_output_behavior_sensitivity: "overwrite"  # valid values: overwrite, skip
 
 # Logging Configuration
 logging:
