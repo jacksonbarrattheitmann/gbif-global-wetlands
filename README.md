@@ -11,8 +11,10 @@ What stays online:
 
 What runs locally:
 - Wetlands tile storage
+- Wetlands sensitivity proximity COG storage
 - Ecoregion COG storage
 - Intermediate partition summaries
+- Intermediate sensitivity partition summaries
 - Final outputs
 - Logs and temp files
 
@@ -29,7 +31,9 @@ gbif-global-wetlands/
 ├── src/
 │   ├── utils.py
 │   ├── prepare_wetlands_cog.py
+│   ├── prepare_wetland_sensitivity_cog.py
 │   ├── process_gbif.py
+│   ├── process_gbif_sensitivity.py
 │   ├── generate_outputs.py
 │   ├── generate_wetland_pixel_counts.py
 │   └── run_pipeline.py
@@ -55,7 +59,8 @@ $HOME/gbif_global_wetlands/
     ├── wetlands_data/
     ├── ecoregion_data/
     ├── intermediate/
-    │   └── gbif_summaries/       # created locally; do not copy from S3
+    │   ├── gbif_summaries/                   # created locally; do not copy from S3
+    │   └── gbif_sensitivity_summaries/       # created locally; do not copy from S3
     ├── outputs/
     ├── logs/
     └── tmp/
@@ -135,7 +140,7 @@ BRANCH=your-branch-name scripts/local/update_repo.sh
 ### 3. Sync data from project bucket to local disk
 
 This copies wetlands/ecoregion (+ optional prior outputs/logs) and creates local `intermediate` directories.
-It intentionally does not copy `intermediate/gbif_summaries` from S3.
+It intentionally does not copy `intermediate/gbif_summaries` or `intermediate/gbif_sensitivity_summaries` from S3.
 
 ```bash
 scripts/local/sync_data_from_s3.sh
@@ -159,6 +164,7 @@ This verifies:
 - Public GBIF bucket is reachable anonymously
 - Local wetlands + ecoregion rasters are readable
 - Docker image builds
+- `gdal_proximity.py` availability for sensitivity proximity raster generation
 - `prepare_wetlands_cog.py` skips rebuild when `rebuild: false` and COG exists
 
 ## Running the Pipeline (Docker)
@@ -209,6 +215,33 @@ docker run --rm \
   python3 src/run_pipeline.py --config config.yaml
 ```
 
+Run full pipeline but skip selected stages:
+
+```bash
+# Skip sensitivity prep + sensitivity GBIF processing
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/run_pipeline.py --config config.yaml \
+    --skip-wetland-sensitivity-preparation \
+    --skip-gbif-sensitivity-processing \
+    --skip-sensitivity-output-generation
+
+# Run only output generation (requires prior partition processing)
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/run_pipeline.py --config config.yaml \
+    --skip-wetland-processing \
+    --skip-wetland-sensitivity-preparation \
+    --skip-gbif-processing \
+    --skip-gbif-sensitivity-processing
+```
+
 Optional: run full pipeline in background (`-d`):
 
 ```bash
@@ -240,7 +273,15 @@ docker run --rm \
   gbif-wetlands \
   python3 src/prepare_wetlands_cog.py --config config.yaml
 
-# Step 2: GBIF processing (reads GBIF from public S3, writes summaries locally)
+# Step 2: Reuse or rebuild wetland sensitivity proximity COG (pixel-distance raster as COG)
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/prepare_wetland_sensitivity_cog.py --config config.yaml
+
+# Step 3: Main GBIF processing (reads GBIF from public S3, writes class-level partition summaries locally)
 docker run --rm \
   -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
@@ -248,13 +289,37 @@ docker run --rm \
   gbif-wetlands \
   python3 src/process_gbif.py --config config.yaml
 
-# Step 3: Aggregate local partition summaries into local final outputs
+# Step 4: Sensitivity GBIF processing (writes wetland/non-wetland buffer partition summaries locally)
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/process_gbif_sensitivity.py --config config.yaml
+
+# Step 5: Aggregate local main + sensitivity partition summaries into final outputs
 docker run --rm \
   -e HOME=${HOME} \
   -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
   -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
   gbif-wetlands \
   python3 src/generate_outputs.py --config config.yaml
+
+# Optional: aggregate only main outputs
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/generate_outputs.py --config config.yaml --skip-sensitivity
+
+# Optional: aggregate only sensitivity output
+docker run --rm \
+  -e HOME=${HOME} \
+  -v ${ROOT_DIR}/data:${ROOT_DIR}/data \
+  -v ${ROOT_DIR}/gbif-global-wetlands/config.yaml:/app/config.yaml \
+  gbif-wetlands \
+  python3 src/generate_outputs.py --config config.yaml --skip-main
 
 # Separate raster-only analysis: wetland pixels by ecoregion
 docker run --rm \
@@ -265,6 +330,21 @@ docker run --rm \
   python3 src/generate_wetland_pixel_counts.py --config config.yaml
 ```
 
+### Sensitivity Configuration Keys
+
+Key settings in `config.yaml` for sensitivity analysis:
+
+- `sensitivity.enabled`: Enable/disable sensitivity workflow.
+- `sensitivity.buffer_pixels`: Pixel-distance thresholds used for wetland proximity counts (default `[1, 3]`).
+- `sensitivity.proximity_nodata_value`: Nodata sentinel in proximity raster (default `255`).
+- `local_storage.wetland_sensitivity_proximity_cog_path`: Local path for reusable proximity COG.
+- `local_storage.gbif_sensitivity_summary_dir`: Local directory for per-partition sensitivity summaries.
+- `processing.wetland_sensitivity_cog.rebuild`: Rebuild/skip behavior for proximity COG generation.
+- `processing.gbif_sensitivity_processing.existing_partition_behavior`: Sensitivity partition resume policy (`overwrite` or `skip`).
+- `outputs.sensitivity_partition_summary_prefix` and `outputs.sensitivity_partition_summary_format`: Sensitivity partition summary naming and format.
+- `outputs.sensitivity_final_summary`: Combined sensitivity CSV filename.
+- `outputs.existing_output_behavior_sensitivity`: Existing sensitivity final output handling (`overwrite` or `skip`).
+
 ## Smoke Test Workflow
 
 Run a limited-partition smoke test (keeps COG rebuild disabled):
@@ -273,13 +353,15 @@ Run a limited-partition smoke test (keeps COG rebuild disabled):
 scripts/local/smoke_test_pipeline.sh
 ```
 
-The smoke test runs a limited GBIF pass, validates yearly outputs, and runs the
-raster-only wetland pixel count analysis.
+The smoke test runs a limited GBIF pass, validates yearly outputs, runs the
+sensitivity proximity workflow, and runs the raster-only wetland pixel count
+analysis.
 
 Optional overrides:
 
 ```bash
 SMOKE_PARTITIONS=3 SMOKE_WORKERS=6 SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite scripts/local/smoke_test_pipeline.sh
+SMOKE_PARTITIONS=3 SMOKE_WORKERS=6 SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite SMOKE_SENSITIVITY_EXISTING_PARTITION_BEHAVIOR=skip scripts/local/smoke_test_pipeline.sh
 # Skip image rebuild if unchanged:
 SMOKE_BUILD_IMAGE=false scripts/local/smoke_test_pipeline.sh
 # Change raster-only smoke depth (default is 6 windows):
@@ -326,8 +408,14 @@ grep -E "Found [0-9]+ GBIF partitions to process|Partitions processed|PIPELINE C
 # Count partition summaries written so far
 find ${ROOT_DIR}/data/intermediate/gbif_summaries -maxdepth 1 -type f -name 'gbif_partition_summary_*' | wc -l
 
+# Count sensitivity partition summaries written so far
+find ${ROOT_DIR}/data/intermediate/gbif_sensitivity_summaries -maxdepth 1 -type f -name 'gbif_sensitivity_partition_summary_*' | wc -l
+
 # Count yearly species outputs generated so far
 find ${ROOT_DIR}/data/outputs -maxdepth 1 -type f -name 'species_wetland_counts_*.csv' | wc -l
+
+# Check combined sensitivity output file
+ls -lh ${ROOT_DIR}/data/outputs/species_wetland_sensitivity_counts.csv
 
 # Check raster-only output file
 ls -lh ${ROOT_DIR}/data/outputs/wetland_pixel_count.csv
@@ -347,6 +435,7 @@ docker stats --no-stream gbif-wetlands-run
 # Disk capacity and growth
 df -h ${ROOT_DIR}/data
 du -sh ${ROOT_DIR}/data/intermediate/gbif_summaries
+du -sh ${ROOT_DIR}/data/intermediate/gbif_sensitivity_summaries
 du -sh ${ROOT_DIR}/data/outputs
 ```
 
@@ -370,6 +459,14 @@ class_0, class_180, class_181, class_182, class_183, class_184,
 class_185, class_186, class_187, total_observations
 ```
 
+Sensitivity partition summary (`intermediate/gbif_sensitivity_summaries`):
+
+```text
+species, ecoregion, year,
+wetland_buffer1, non_wetland_buffer1,
+wetland_buffer3, non_wetland_buffer3
+```
+
 Yearly global summaries (`outputs/species_wetland_counts_<year>.csv`):
 
 ```text
@@ -377,6 +474,14 @@ species, ecoregion, year,
 class_0, class_180, class_181, class_182, class_183, class_184,
 class_185, class_186, class_187,
 wetland_observations, total_observations, wetland_fraction
+```
+
+Combined sensitivity summary (`outputs/species_wetland_sensitivity_counts.csv`):
+
+```text
+species, ecoregion, year,
+wetland_buffer1, non_wetland_buffer1,
+wetland_buffer3, non_wetland_buffer3
 ```
 
 Raster-only wetland pixel counts (`outputs/wetland_pixel_count.csv`):
@@ -391,10 +496,15 @@ total_wetland_pixels
 
 - GPU is currently not used by this pipeline.
 - Keep `processing.wetlands_cog.rebuild: false` to reuse existing COG unless tiles change.
-- `processing.gbif_processing.existing_partition_behavior` controls existing partition handling:
-- Use `"overwrite"` to refresh existing partition summaries in place.
-- Use `"skip"` to resume and process only missing partition summaries.
-- `scripts/local/smoke_test_pipeline.sh` defaults to `SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite` and passes that as a runtime override.
+- Keep `processing.wetland_sensitivity_cog.rebuild: false` to reuse sensitivity proximity COG unless source wetlands data or buffer requirements change.
+- `processing.gbif_processing.existing_partition_behavior` controls main partition handling (`"overwrite"` refreshes existing partition summaries, `"skip"` resumes missing partitions only).
+- `processing.gbif_sensitivity_processing.existing_partition_behavior` controls sensitivity partition handling with the same `"overwrite"` and `"skip"` semantics.
+- `outputs.existing_output_behavior_main` and `outputs.existing_output_behavior_sensitivity` control whether final outputs are overwritten or skipped when files already exist.
+- Runtime override `GBIF_EXISTING_PARTITION_BEHAVIOR` controls main partition behavior.
+- Runtime override `GBIF_SENSITIVITY_EXISTING_PARTITION_BEHAVIOR` controls sensitivity partition behavior.
+- Runtime override `GBIF_MAIN_OUTPUT_BEHAVIOR` controls main final output write behavior.
+- Runtime override `GBIF_SENSITIVITY_OUTPUT_BEHAVIOR` controls sensitivity final output write behavior.
+- `scripts/local/smoke_test_pipeline.sh` defaults to `SMOKE_EXISTING_PARTITION_BEHAVIOR=overwrite` and supports `SMOKE_SENSITIVITY_EXISTING_PARTITION_BEHAVIOR`.
 - GBIF filters include `year: 2000-2024` and `coordinateuncertaintyinmeters < 500`.
 
 ## References
