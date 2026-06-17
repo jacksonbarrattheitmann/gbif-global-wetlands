@@ -218,6 +218,7 @@ data/
 wetlands_data/
 outputs/species_wetland_counts_2020-2022.csv
 outputs/species_wetland_counts_2000-2024
+outputs/species_wetland_counts.csv
 intermediate/
 temp/
 checkpoint_*.parquet
@@ -229,3 +230,4 @@ checkpoint_*.parquet
 /helpers/help_prompts.md
 /helpers/gbif-wetlands-processing.pem
 helpers/todo.md
+helpers/manuscript/*

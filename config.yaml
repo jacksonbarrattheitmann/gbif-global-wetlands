@@ -19,7 +19,7 @@ local_storage:
 gbif:
   bucket: "gbif-open-data-ap-southeast-2"
   snapshot_date: "2026-02-01"
-  base_path: "occurrence/2024-12-01/occurrence.parquet"
+  base_path: "occurrence/2026-02-01/occurrence.parquet"
 
   filters:
     year_min: 2000
