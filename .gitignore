@@ -231,3 +231,4 @@ checkpoint_*.parquet
 /helpers/gbif-wetlands-processing.pem
 helpers/todo.md
 helpers/manuscript/*
+.Rproj.user
