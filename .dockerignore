@@ -1,0 +1,27 @@
+# Keep the build context small: the image only needs requirements.txt, src/ and config.yaml.
+.git
+.gitignore
+.venv
+.local
+.claude
+.Rproj.user
+.DS_Store
+**/__pycache__
+**/*.pyc
+outputs
+data
+wetlands_data
+intermediate
+tmp
+helpers
+scripts
+tests
+*.pem
+*.tif
+*.tiff
+*.vrt
+*.parquet
+*.zip
+*.log
+config.smoke*.yaml
+*.Rproj

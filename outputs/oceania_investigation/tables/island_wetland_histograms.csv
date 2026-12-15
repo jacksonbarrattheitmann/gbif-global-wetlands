@@ -1,0 +1,27 @@
+group,window,bbox,zone,n_pixels,n_out_of_cog_extent,n_class_0,n_class_180,n_class_181,n_class_182,n_class_183,n_class_184,n_class_185,n_class_186,n_class_187,n_class_255,n_other_values,n_wetland,corner_tiles,corner_tiles_in_2020_set
+hawaii,Oahu,"-158.35,21.2,-157.6,21.75",land (ecoregion raster > 0),1878411,0,1878411,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Oahu,"-158.35,21.2,-157.6,21.75",sea/off-mask (ecoregion raster = 0 or -1),3801692,0,3801692,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Kauai,"-159.8,21.85,-159.25,22.25",land (ecoregion raster > 0),1717622,0,1717622,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Kauai,"-159.8,21.85,-159.25,22.25",sea/off-mask (ecoregion raster = 0 or -1),1311222,0,1311222,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Maui,"-156.7,20.55,-155.95,21.05",land (ecoregion raster > 0),2342967,0,2342967,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Maui,"-156.7,20.55,-155.95,21.05",sea/off-mask (ecoregion raster = 0 or -1),2819498,0,2819498,0,0,0,0,0,0,0,0,0,0,0,W160N25,none
+hawaii,Hawaii Island,"-156.1,18.9,-154.75,20.3",land (ecoregion raster > 0),12382165,0,12382165,0,0,0,0,0,0,0,0,0,0,0,W155N20;W155N25;W160N20;W160N25,none
+hawaii,Hawaii Island,"-156.1,18.9,-154.75,20.3",sea/off-mask (ecoregion raster = 0 or -1),13639590,0,13639590,0,0,0,0,0,0,0,0,0,0,0,W155N20;W155N25;W160N20;W160N25,none
+fiji,Viti Levu,"177.2,-18.35,178.75,-17.25",land (ecoregion raster > 0),12307750,0,12307750,0,0,0,0,0,0,0,0,0,0,0,E175S15,none
+fiji,Viti Levu,"177.2,-18.35,178.75,-17.25",sea/off-mask (ecoregion raster = 0 or -1),11171914,0,11171914,0,0,0,0,0,0,0,0,0,0,0,E175S15,none
+fiji,Vanua Levu,"178.4,-17.1,180,-16.1",land (ecoregion raster > 0),6648647,0,6648647,0,0,0,0,0,0,0,0,0,0,0,E175S15,none
+fiji,Vanua Levu,"178.4,-17.1,180,-16.1",sea/off-mask (ecoregion raster = 0 or -1),15383560,0,15383560,0,0,0,0,0,0,0,0,0,0,0,E175S15,none
+fiji,Taveuni + Lau (east of 180),"-180,-19.5,-178.2,-16.5",land (ecoregion raster > 0),896642,896642,0,0,0,0,0,0,0,0,0,0,0,0,W180S15,none
+fiji,Taveuni + Lau (east of 180),"-180,-19.5,-178.2,-16.5",sea/off-mask (ecoregion raster = 0 or -1),73453986,73453986,0,0,0,0,0,0,0,0,0,0,0,0,W180S15,none
+samoa,Upolu + Savai'i,"-172.85,-14.1,-171.35,-13.4",land (ecoregion raster > 0),3313035,0,3313035,0,0,0,0,0,0,0,0,0,0,0,W175S10,none
+samoa,Upolu + Savai'i,"-172.85,-14.1,-171.35,-13.4",sea/off-mask (ecoregion raster = 0 or -1),11141867,0,11141867,0,0,0,0,0,0,0,0,0,0,0,W175S10,none
+guam_marianas,Guam,"144.6,13.2,145,13.7",land (ecoregion raster > 0),646300,0,646300,0,0,0,0,0,0,0,0,0,0,0,E140N15,none
+guam_marianas,Guam,"144.6,13.2,145,13.7",sea/off-mask (ecoregion raster = 0 or -1),2106520,0,2106520,0,0,0,0,0,0,0,0,0,0,0,E140N15,none
+guam_marianas,Rota-Tinian-Saipan,"145.1,14.05,145.9,15.3",land (ecoregion raster > 0),384756,0,384756,0,0,0,0,0,0,0,0,0,0,0,E145N15;E145N20,none
+guam_marianas,Rota-Tinian-Saipan,"145.1,14.05,145.9,15.3",sea/off-mask (ecoregion raster = 0 or -1),13385466,0,13385466,0,0,0,0,0,0,0,0,0,0,0,E145N15;E145N20,none
+french_polynesia,Tahiti + Moorea,"-150,-17.9,-149.1,-17.45",land (ecoregion raster > 0),1401189,0,1401189,0,0,0,0,0,0,0,0,0,0,0,W150S15,none
+french_polynesia,Tahiti + Moorea,"-150,-17.9,-149.1,-17.45",sea/off-mask (ecoregion raster = 0 or -1),4176611,0,4176611,0,0,0,0,0,0,0,0,0,0,0,W150S15,none
+tonga,Tongatapu + 'Eua,"-175.45,-21.5,-174.8,-20.95",land (ecoregion raster > 0),416965,308156,108809,0,0,0,0,0,0,0,0,0,0,0,W175S20;W180S20,none
+tonga,Tongatapu + 'Eua,"-175.45,-21.5,-174.8,-20.95",sea/off-mask (ecoregion raster = 0 or -1),4505927,3100314,1405613,0,0,0,0,0,0,0,0,0,0,0,W175S20;W180S20,none
+puerto_rico,Puerto Rico main island,"-67.3,17.85,-65.55,18.55",land (ecoregion raster > 0),10337878,0,10099145,34631,32549,30640,15408,0,92491,28648,4366,0,0,238733,W70N20,W70N20
+puerto_rico,Puerto Rico main island,"-67.3,17.85,-65.55,18.55",sea/off-mask (ecoregion raster = 0 or -1),6527040,0,6480251,3421,1938,7687,1997,0,24088,5373,2285,0,0,46789,W70N20,W70N20

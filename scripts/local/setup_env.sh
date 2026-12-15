@@ -12,7 +12,6 @@ sudo apt-get install -y \
   git \
   curl \
   ca-certificates \
-  tmux \
   htop \
   jq \
   python3 \
@@ -22,7 +21,7 @@ sudo apt-get install -y \
   libgdal-dev \
   docker.io
 
-if ! groups "$USER" | grep -q '\bdocker\b'; then
+if ! grep -qw docker <<< "$(groups "$USER")"; then
   echo "[2/5] Adding ${USER} to docker group"
   sudo usermod -aG docker "$USER"
   echo "Re-login required for docker group changes to take effect."
@@ -59,7 +58,7 @@ fi
 if [ "${INSTALL_HOST_PYTHON_DEPS}" = "true" ]; then
   echo "[5/5] Creating Python venv and installing dependencies"
   python3 -m venv "${VENV_DIR}"
-  # shellcheck disable=SC1090
+  # shellcheck disable=SC1090,SC1091
   source "${VENV_DIR}/bin/activate"
   pip install --upgrade pip
   pip install -r "${REPO_DIR}/requirements.txt"

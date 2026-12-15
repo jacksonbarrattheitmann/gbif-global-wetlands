@@ -1,0 +1,364 @@
+{
+  "generated_at": "2026-12-15T08:55:12+00:00",
+  "config_file": "config.yaml",
+  "git_commit": "39f9fdf6b8a18fa8b5fdf5e7ce57338f8086467b",
+  "git_dirty": false,
+  "gbif": {
+    "bucket": "gbif-open-data-ap-southeast-2",
+    "snapshot_date": "2026-12-01",
+    "base_path": "occurrence/2026-12-01/occurrence.parquet"
+  },
+  "ecoregion_raster": {
+    "file": "resolve_ecoregion_2017_filled_2px.tif",
+    "source_file": "resolve_ecoregion_2017.tif",
+    "coastal_fill_pixels": 2,
+    "fill_method": "value-0 cells within N pixels (Euclidean) of a non-zero cell take the nearest non-zero ECO_ID (D15)",
+    "cells_filled": 2604825,
+    "built_utc": "2026-12-15T03:43:40+00:00"
+  },
+  "wetland_coverage_2020": {
+    "wetland_layer": "wetlands_global_cog.tif",
+    "tile_footprints_file": "gwl_fcs30_2020_tile_footprints.csv",
+    "n_tile_footprints": 962,
+    "unmapped_code": -1,
+    "definition": "unmapped = outside the 2020 COG extent, masked, or reading 0 outside every GWL_FCS30 2020 source tile footprint (0.1 degree grid; tiles are 5-degree aligned). Reported as class_unmapped (main_2020, uncertainty_bins, ecoregion summary), unmapped (sensitivity_2020) and wetland_class -1 (point export); excluded from totals and fractions. The annual product uses its own coverage (GWL_FCS30D 255, no tile) under the same column name."
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "pandas": "2.3.3",
+    "pyarrow": "26.0.1",
+    "rasterio": "1.5.2",
+    "gdal": "3.11.5"
+  },
+  "status": "complete",
+  "products": {
+    "annual_gwl_fcs30d": {
+      "aggregation_started_at": "2026-12-15T09:04:09+00:00",
+      "aggregation_finished_at": "2026-12-15T09:05:26+00:00",
+      "status": "written",
+      "product": "annual_gwl_fcs30d",
+      "output_subdir": "annual_gwl_fcs30d",
+      "intermediates": 10139,
+      "years": [
+        2000,
+        2022
+      ],
+      "years_missing_layer": [],
+      "sampling_mode": "tiles",
+      "gwl_fcs30d_dir": "<data>/wetlands_data/GWL_FCS30D",
+      "uncertainty_cap_m": 500.0,
+      "files": {
+        "2000": {
+          "file": "species_wetland_counts_annual_2000.csv.gz",
+          "status": "written",
+          "rows": 166978,
+          "species": 62888,
+          "total_observations": 3570198,
+          "wetland_observations": 457334,
+          "class_188": 0,
+          "class_unmapped": 430978
+        },
+        "2001": {
+          "file": "species_wetland_counts_annual_2001.csv.gz",
+          "status": "written",
+          "rows": 169853,
+          "species": 64273,
+          "total_observations": 3734437,
+          "wetland_observations": 522117,
+          "class_188": 0,
+          "class_unmapped": 457179
+        },
+        "2002": {
+          "file": "species_wetland_counts_annual_2002.csv.gz",
+          "status": "written",
+          "rows": 186148,
+          "species": 69260,
+          "total_observations": 3717479,
+          "wetland_observations": 540832,
+          "class_188": 0,
+          "class_unmapped": 688166
+        },
+        "2003": {
+          "file": "species_wetland_counts_annual_2003.csv.gz",
+          "status": "written",
+          "rows": 197960,
+          "species": 74312,
+          "total_observations": 3966928,
+          "wetland_observations": 540459,
+          "class_188": 0,
+          "class_unmapped": 955756
+        },
+        "2004": {
+          "file": "species_wetland_counts_annual_2004.csv.gz",
+          "status": "written",
+          "rows": 217029,
+          "species": 80924,
+          "total_observations": 4432551,
+          "wetland_observations": 629477,
+          "class_188": 0,
+          "class_unmapped": 1201742
+        },
+        "2005": {
+          "file": "species_wetland_counts_annual_2005.csv.gz",
+          "status": "written",
+          "rows": 228829,
+          "species": 83461,
+          "total_observations": 5258421,
+          "wetland_observations": 679976,
+          "class_188": 0,
+          "class_unmapped": 1305831
+        },
+        "2006": {
+          "file": "species_wetland_counts_annual_2006.csv.gz",
+          "status": "written",
+          "rows": 231338,
+          "species": 83744,
+          "total_observations": 6043602,
+          "wetland_observations": 852579,
+          "class_188": 0,
+          "class_unmapped": 1459488
+        },
+        "2007": {
+          "file": "species_wetland_counts_annual_2007.csv.gz",
+          "status": "written",
+          "rows": 252690,
+          "species": 89193,
+          "total_observations": 6643192,
+          "wetland_observations": 970315,
+          "class_188": 0,
+          "class_unmapped": 1996610
+        },
+        "2008": {
+          "file": "species_wetland_counts_annual_2008.csv.gz",
+          "status": "written",
+          "rows": 271825,
+          "species": 94013,
+          "total_observations": 7424421,
+          "wetland_observations": 1105613,
+          "class_188": 0,
+          "class_unmapped": 1977433
+        },
+        "2009": {
+          "file": "species_wetland_counts_annual_2009.csv.gz",
+          "status": "written",
+          "rows": 282636,
+          "species": 95621,
+          "total_observations": 8104907,
+          "wetland_observations": 1176674,
+          "class_188": 0,
+          "class_unmapped": 1550431
+        },
+        "2010": {
+          "file": "species_wetland_counts_annual_2010.csv.gz",
+          "status": "written",
+          "rows": 305366,
+          "species": 98968,
+          "total_observations": 9094089,
+          "wetland_observations": 1297891,
+          "class_188": 0,
+          "class_unmapped": 1809509
+        },
+        "2011": {
+          "file": "species_wetland_counts_annual_2011.csv.gz",
+          "status": "written",
+          "rows": 333874,
+          "species": 104476,
+          "total_observations": 11393796,
+          "wetland_observations": 1759386,
+          "class_188": 0,
+          "class_unmapped": 2236085
+        },
+        "2012": {
+          "file": "species_wetland_counts_annual_2012.csv.gz",
+          "status": "written",
+          "rows": 356436,
+          "species": 109780,
+          "total_observations": 12343033,
+          "wetland_observations": 1788401,
+          "class_188": 0,
+          "class_unmapped": 1686853
+        },
+        "2013": {
+          "file": "species_wetland_counts_annual_2013.csv.gz",
+          "status": "written",
+          "rows": 378103,
+          "species": 113540,
+          "total_observations": 13364763,
+          "wetland_observations": 1876521,
+          "class_188": 0,
+          "class_unmapped": 1455122
+        },
+        "2014": {
+          "file": "species_wetland_counts_annual_2014.csv.gz",
+          "status": "written",
+          "rows": 415389,
+          "species": 120411,
+          "total_observations": 14948585,
+          "wetland_observations": 2084607,
+          "class_188": 0,
+          "class_unmapped": 1497060
+        },
+        "2015": {
+          "file": "species_wetland_counts_annual_2015.csv.gz",
+          "status": "written",
+          "rows": 447637,
+          "species": 126400,
+          "total_observations": 15573552,
+          "wetland_observations": 2145395,
+          "class_188": 0,
+          "class_unmapped": 1523961
+        },
+        "2016": {
+          "file": "species_wetland_counts_annual_2016.csv.gz",
+          "status": "written",
+          "rows": 498385,
+          "species": 134817,
+          "total_observations": 16860476,
+          "wetland_observations": 2354371,
+          "class_188": 4,
+          "class_unmapped": 3243731
+        },
+        "2017": {
+          "file": "species_wetland_counts_annual_2017.csv.gz",
+          "status": "written",
+          "rows": 555351,
+          "species": 142600,
+          "total_observations": 19245981,
+          "wetland_observations": 2589297,
+          "class_188": 0,
+          "class_unmapped": 4440118
+        },
+        "2018": {
+          "file": "species_wetland_counts_annual_2018.csv.gz",
+          "status": "written",
+          "rows": 647049,
+          "species": 155751,
+          "total_observations": 21475530,
+          "wetland_observations": 2766166,
+          "class_188": 0,
+          "class_unmapped": 2756344
+        },
+        "2019": {
+          "file": "species_wetland_counts_annual_2019.csv.gz",
+          "status": "written",
+          "rows": 777744,
+          "species": 174622,
+          "total_observations": 25891002,
+          "wetland_observations": 2981653,
+          "class_188": 0,
+          "class_unmapped": 1777890
+        },
+        "2020": {
+          "file": "species_wetland_counts_annual_2020.csv.gz",
+          "status": "written",
+          "rows": 814521,
+          "species": 172998,
+          "total_observations": 31557579,
+          "wetland_observations": 3263043,
+          "class_188": 3,
+          "class_unmapped": 1524743
+        },
+        "2021": {
+          "file": "species_wetland_counts_annual_2021.csv.gz",
+          "status": "written",
+          "rows": 931670,
+          "species": 192556,
+          "total_observations": 35431463,
+          "wetland_observations": 3455507,
+          "class_188": 1,
+          "class_unmapped": 1541613
+        },
+        "2022": {
+          "file": "species_wetland_counts_annual_2022.csv.gz",
+          "status": "written",
+          "rows": 1046747,
+          "species": 210396,
+          "total_observations": 38034202,
+          "wetland_observations": 3621723,
+          "class_188": 1,
+          "class_unmapped": 4131660
+        }
+      },
+      "schema": [
+        "species",
+        "ecoregion",
+        "year",
+        "class_0",
+        "class_180",
+        "class_181",
+        "class_182",
+        "class_183",
+        "class_184",
+        "class_185",
+        "class_186",
+        "class_187",
+        "class_188",
+        "class_unmapped",
+        "wetland_observations",
+        "total_observations",
+        "wetland_fraction"
+      ],
+      "notes": [
+        "D7/D14: class_unmapped = no wetland-map coverage: GWL_FCS30D value 255 (ocean / outside mapped area), masked reads, points outside the raster and points in a 5-degree cell without a tile; excluded from total_observations and wetland_fraction (same definition as class_unmapped / unmapped in the 2020-based products).",
+        "D7: class_188 is undocumented by the producers; reported but excluded from wetland_observations and total_observations.",
+        "wetland_observations = sum(class_180..class_187); total_observations = class_0 + wetland_observations; wetland_fraction = wetland/total (0 when total is 0).",
+        "Records of year Y are sampled against the GWL_FCS30D layer of year Y (D3: 2000..2022).",
+        "Source: GWL_FCS30D (Liu & Zhang 2023, doi:10.5281/zenodo.10068479; Zhang et al. 2024 Sci Data 11:310), source.coop mirror portolan-mirrors/gwl-fcs30d."
+      ],
+      "gbif_pass": {
+        "status": "complete",
+        "snapshot_date": "2026-12-01",
+        "base_filters": {
+          "year_min": 2000,
+          "year_max": 2026,
+          "kingdoms": [
+            "Plantae",
+            "Animalia"
+          ],
+          "exclude_basis_of_record": [
+            "LIVING_SPECIMEN",
+            "FOSSIL_SPECIMEN"
+          ],
+          "taxon_rank": "SPECIES",
+          "require_coordinates": true
+        },
+        "uncertainty_cap_m": 500.0,
+        "partitions_available": 10139,
+        "max_partitions": null,
+        "partition_start": 1,
+        "partition_end": 10139,
+        "total_partitions": 10139,
+        "coverage": {
+          "expected": 10139,
+          "present": 10139,
+          "missing_count": 0,
+          "missing_examples": []
+        },
+        "mixed_settings_risk": false,
+        "runs": [
+          {
+            "started_at": "2026-12-15T04:53:17+00:00",
+            "finished_at": "2026-12-15T07:59:07+00:00",
+            "status": "complete",
+            "existing_partition_behavior": "skip",
+            "partitions_processed": 10139,
+            "partitions_skipped": 0,
+            "partitions_empty_after_base_filter": 142,
+            "partitions_failed": [],
+            "rows_read": 3912585675,
+            "rows_base_filtered": 2876378360,
+            "rows_wetland_2020_masked": 2335273,
+            "rows_wetland_2020_out_of_extent": 2335273,
+            "rows_wetland_2020_outside_footprints": 28416616,
+            "rows_wetland_2020_wetland_outside_footprints": 0,
+            "rows_wetland_2020_unmapped": 28416616,
+            "rows_ecoregion_masked": 6978,
+            "partitions_dispatched": 10139
+          }
+        ]
+      },
+      "complete": true
+    }
+  }
+}

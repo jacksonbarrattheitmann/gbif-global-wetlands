@@ -105,6 +105,7 @@ def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) 
     """Convert the VRT mosaic into a Cloud Optimized GeoTIFF."""
     cog_config = config['wetlands']['cog']
     blocksize = cog_config.get('blocksize', 512)
+    compression = str(cog_config.get('compression', 'DEFLATE'))
     threads = max(1, (os.cpu_count() or 2) - 1)
 
     ensure_parent_directory(cog_path)
@@ -120,10 +121,13 @@ def create_cog_from_vrt(config: Dict[str, Any], vrt_path: Path, cog_path: Path) 
         "-co",
         "RESAMPLING=NEAREST",
         "-co",
-        "COMPRESS=DEFLATE",
+        f"COMPRESS={compression}",
         "-co",
         f"NUM_THREADS={threads}",
     ]
+    # No -a_nodata / -ot: the COG keeps the source tiles' uint8 type and has NO nodata value
+    # (0 = non-wetland, ocean and no-tile areas), matching the existing wetlands_global_cog.tif.
+    # Coverage (mapped vs unmapped) is decided from the tile footprints instead (D14).
 
     cmd.extend([str(vrt_path), str(cog_path)])
 

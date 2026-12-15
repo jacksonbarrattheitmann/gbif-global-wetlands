@@ -216,9 +216,9 @@ pipeline.log
 *.tiff
 data/
 wetlands_data/
-outputs/species_wetland_counts_2020-2022.csv
-outputs/species_wetland_counts_2000-2024
-outputs/species_wetland_counts.csv
+outputs/legacy_snapshot_2024-12-01/species_wetland_counts_2020-2022.csv
+outputs/legacy_snapshot_2024-12-01/species_wetland_counts_2000-2024
+outputs/legacy_snapshot_2024-12-01/species_wetland_counts.csv
 intermediate/
 temp/
 checkpoint_*.parquet
@@ -232,3 +232,16 @@ checkpoint_*.parquet
 helpers/todo.md
 helpers/manuscript/*
 .Rproj.user
+helpers/revision_plan.md
+
+# Revision 2026 (ops)
+.venv/
+.local/
+config.smoke*.yaml
+*.vrt
+# Large data never lives in the repo outputs/ tree (D5); small tables (*.csv.gz),
+# run_manifest.json and catalogs ARE tracked.
+outputs/**/*.parquet
+outputs/**/*.tif
+outputs/**/*.tiff
+# .dockerignore is tracked (no rule may exclude it)
