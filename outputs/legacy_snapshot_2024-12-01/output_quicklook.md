@@ -2,7 +2,7 @@
 
 This notebook-style quicklook updates the old single-file checks to use yearly outputs in:
 
-`outputs/species_wetland_counts_2000-2024/`
+`outputs/legacy_snapshot_2024-12-01/species_wetland_counts_2000-2024/`
 
 It keeps the original sanity checks and adds year-aware summaries.
 
@@ -14,7 +14,7 @@ library(dplyr)
 MIN_OBS_ECOREGION <- 1000L
 MIN_OBS_SPECIES <- 500L
 
-input_dir <- "outputs/species_wetland_counts_2000-2024"
+input_dir <- "outputs/legacy_snapshot_2024-12-01/species_wetland_counts_2000-2024"
 file_paths <- sort(list.files(
   input_dir,
   pattern = "^species_wetland_counts_[0-9]{4}\\.csv$",

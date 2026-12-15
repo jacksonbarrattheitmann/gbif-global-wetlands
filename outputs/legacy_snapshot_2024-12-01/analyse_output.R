@@ -16,7 +16,7 @@ get_script_path <- function() {
 resolve_yearly_input_dir <- function() {
   script_path <- get_script_path()
   candidates <- c(
-    file.path(getwd(), "outputs", "species_wetland_counts_2000-2024"),
+    file.path(getwd(), "outputs", "legacy_snapshot_2024-12-01", "species_wetland_counts_2000-2024"),
     file.path(getwd(), "species_wetland_counts_2000-2024")
   )
 

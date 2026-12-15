@@ -1,0 +1,25 @@
+ECO_ID,ECO_NAME,BIOME_NAME,area_km2,eco_raster_pixels,eco_raster_area_km2,raster_to_polygon_area_ratio,eco_pixels_in_2020_tiles,eco_pixels_in_fcs30d_tiles,total_wetland_pixels,total_observations,wetland_observations,n_species,n_species_wetland_assoc,n_species_wetland_frac_gt_0_5,sens_total_observations,sens_wetland_obs_buffer1,sens_wetland_obs_buffer3,sens_n_species_assoc_buffer1,sens_n_species_assoc_buffer3
+618,Carolines tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,577.8,579,573.8,0.993,0,0,0.0,3768.0,0.0,316.0,0.0,0.0,3768.0,0.0,0.0,0.0,0.0
+619,Central Polynesian tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,611.9,629,626.1,1.023,0,0,0.0,11128.0,0.0,322.0,0.0,0.0,11128.0,0.0,0.0,0.0,0.0
+620,Cook Islands tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,212.0,225,209.9,0.99,0,0,0.0,2097.0,0.0,795.0,0.0,0.0,2097.0,0.0,0.0,0.0,0.0
+621,Eastern Micronesia tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,530.2,543,538.7,1.016,0,0,0.0,13264.0,0.0,714.0,0.0,0.0,13264.0,0.0,0.0,0.0,0.0
+622,Fiji tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,11571.8,12200,11610.1,1.003,0,0,0.0,5394.0,0.0,980.0,0.0,0.0,5394.0,3802.0,3802.0,475.0,475.0
+623,Hawai'i tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,6717.5,7190,6721.7,1.001,0,0,0.0,139834.0,0.0,2249.0,0.0,0.0,139834.0,0.0,0.0,0.0,0.0
+624,Kermadec Islands subtropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,33.7,37,32.2,0.953,0,0,0.0,353.0,0.0,235.0,0.0,0.0,353.0,353.0,353.0,235.0,235.0
+625,Marquesas tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,1074.2,1099,1081.9,1.007,0,0,0.0,296.0,0.0,162.0,0.0,0.0,296.0,0.0,0.0,0.0,0.0
+626,Ogasawara subtropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,96.2,108,96.6,1.004,0,0,0.0,317.0,0.0,171.0,0.0,0.0,317.0,0.0,0.0,0.0,0.0
+627,Palau tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,459.7,467,462.0,1.005,0,0,0.0,1205.0,0.0,348.0,0.0,0.0,1205.0,0.0,0.0,0.0,0.0
+628,Rapa Nui and Sala y Gómez subtropical forests,Tropical & Subtropical Moist Broadleaf Forests,178.0,202,179.4,1.008,0,0,0.0,394.0,0.0,160.0,0.0,0.0,394.0,0.0,0.0,0.0,0.0
+629,Samoan tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,3082.5,3196,3097.1,1.005,0,0,0.0,47645.0,0.0,823.0,0.0,0.0,47645.0,0.0,0.0,0.0,0.0
+630,Society Islands tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,1620.5,1701,1619.3,0.999,0,0,0.0,7371.0,0.0,1129.0,0.0,0.0,7371.0,0.0,0.0,0.0,0.0
+631,Tongan tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,937.8,1002,941.2,1.004,0,0,0.0,10920.0,0.0,763.0,0.0,0.0,10920.0,750.0,750.0,280.0,280.0
+632,Tuamotu tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,943.1,1008,957.3,1.015,0,0,0.0,1221.0,0.0,316.0,0.0,0.0,1221.0,0.0,0.0,0.0,0.0
+633,Tubuai tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,141.6,156,141.6,1.0,0,0,0.0,665.0,0.0,167.0,0.0,0.0,665.0,0.0,0.0,0.0,0.0
+634,Western Polynesian tropical moist forests,Tropical & Subtropical Moist Broadleaf Forests,92.7,91,90.3,0.974,0,0,0.0,15601.0,0.0,363.0,0.0,0.0,15601.0,2462.0,2462.0,208.0,208.0
+635,Fiji tropical dry forests,Tropical & Subtropical Dry Broadleaf Forests,6889.8,7258,6912.9,1.003,0,0,0.0,647.0,0.0,261.0,0.0,0.0,647.0,0.0,0.0,0.0,0.0
+636,Hawai'i tropical dry forests,Tropical & Subtropical Dry Broadleaf Forests,6614.4,7093,6644.2,1.005,0,0,0.0,79616.0,0.0,2826.0,0.0,0.0,79616.0,0.0,0.0,0.0,0.0
+637,Marianas tropical dry forests,Tropical & Subtropical Dry Broadleaf Forests,1032.1,1079,1041.8,1.009,0,0,0.0,51671.0,0.0,1420.0,0.0,0.0,51671.0,0.0,0.0,0.0,0.0
+638,Yap tropical dry forests,Tropical & Subtropical Dry Broadleaf Forests,101.5,102,100.4,0.989,0,0,0.0,28.0,0.0,20.0,0.0,0.0,28.0,0.0,0.0,0.0,0.0
+639,Hawai'i tropical high shrublands,"Tropical & Subtropical Grasslands, Savannas & Shrublands",1847.6,1967,1848.7,1.001,0,0,0.0,2991.0,0.0,217.0,0.0,0.0,2991.0,0.0,0.0,0.0,0.0
+640,Hawai'i tropical low shrublands,"Tropical & Subtropical Grasslands, Savannas & Shrublands",1517.5,1635,1525.6,1.005,0,0,0.0,52202.0,0.0,1753.0,0.0,0.0,52202.0,0.0,0.0,0.0,0.0
+641,Northwest Hawai'i scrub,"Tropical & Subtropical Grasslands, Savannas & Shrublands",14.7,17,15.2,1.032,0,0,0.0,4219.0,0.0,305.0,0.0,0.0,4219.0,685.0,685.0,204.0,204.0

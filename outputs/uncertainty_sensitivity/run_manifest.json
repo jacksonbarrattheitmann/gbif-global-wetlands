@@ -1,0 +1,140 @@
+{
+  "generated_at": "2026-12-15T08:55:12+00:00",
+  "config_file": "config.yaml",
+  "git_commit": "39f9fdf6b8a18fa8b5fdf5e7ce57338f8086467b",
+  "git_dirty": false,
+  "gbif": {
+    "bucket": "gbif-open-data-ap-southeast-2",
+    "snapshot_date": "2026-12-01",
+    "base_path": "occurrence/2026-12-01/occurrence.parquet"
+  },
+  "ecoregion_raster": {
+    "file": "resolve_ecoregion_2017_filled_2px.tif",
+    "source_file": "resolve_ecoregion_2017.tif",
+    "coastal_fill_pixels": 2,
+    "fill_method": "value-0 cells within N pixels (Euclidean) of a non-zero cell take the nearest non-zero ECO_ID (D15)",
+    "cells_filled": 2604825,
+    "built_utc": "2026-12-15T03:43:40+00:00"
+  },
+  "wetland_coverage_2020": {
+    "wetland_layer": "wetlands_global_cog.tif",
+    "tile_footprints_file": "gwl_fcs30_2020_tile_footprints.csv",
+    "n_tile_footprints": 962,
+    "unmapped_code": -1,
+    "definition": "unmapped = outside the 2020 COG extent, masked, or reading 0 outside every GWL_FCS30 2020 source tile footprint (0.1 degree grid; tiles are 5-degree aligned). Reported as class_unmapped (main_2020, uncertainty_bins, ecoregion summary), unmapped (sensitivity_2020) and wetland_class -1 (point export); excluded from totals and fractions. The annual product uses its own coverage (GWL_FCS30D 255, no tile) under the same column name."
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "pandas": "2.3.3",
+    "pyarrow": "26.0.1",
+    "rasterio": "1.5.2",
+    "gdal": "3.11.5"
+  },
+  "status": "complete",
+  "products": {
+    "uncertainty_bins": {
+      "aggregation_started_at": "2026-12-15T09:05:52+00:00",
+      "aggregation_finished_at": "2026-12-15T09:06:16+00:00",
+      "uncertainty_cap_m": null,
+      "bin_edges_m": [
+        0.0,
+        50.0,
+        100.0,
+        200.0,
+        300.0,
+        500.0,
+        1000.0,
+        5000.0,
+        10000.0
+      ],
+      "bin_labels": [
+        "0-50",
+        "50-100",
+        "100-200",
+        "200-300",
+        "300-500",
+        "500-1000",
+        "1000-5000",
+        "5000-10000",
+        "10000+",
+        "unknown"
+      ],
+      "selected_ecoregions": [
+        488,
+        9,
+        749,
+        396,
+        231
+      ],
+      "notes": [
+        "Bins are right-open [lo, hi); 'unknown' = missing or negative uncertainty.",
+        "wetland class from the 2020 layer. D14: class_unmapped = no 2020 map coverage (outside the COG extent, masked, or outside every 2020 tile footprint); excluded from wetland_observations and total_observations."
+      ],
+      "status": "written",
+      "intermediates_aggregated": 10139,
+      "files_written": [
+        "uncertainty_bins_by_ecoregion.csv",
+        "uncertainty_bins_selected_ecoregions.csv"
+      ],
+      "files_skipped": [],
+      "rows": 8313,
+      "rows_selected": 50,
+      "total_observations": 2847961744,
+      "class_unmapped": 28416616,
+      "gbif_pass": {
+        "status": "complete",
+        "snapshot_date": "2026-12-01",
+        "base_filters": {
+          "year_min": 2000,
+          "year_max": 2026,
+          "kingdoms": [
+            "Plantae",
+            "Animalia"
+          ],
+          "exclude_basis_of_record": [
+            "LIVING_SPECIMEN",
+            "FOSSIL_SPECIMEN"
+          ],
+          "taxon_rank": "SPECIES",
+          "require_coordinates": true
+        },
+        "uncertainty_cap_m": null,
+        "partitions_available": 10139,
+        "max_partitions": null,
+        "partition_start": 1,
+        "partition_end": 10139,
+        "total_partitions": 10139,
+        "coverage": {
+          "expected": 10139,
+          "present": 10139,
+          "missing_count": 0,
+          "missing_examples": []
+        },
+        "mixed_settings_risk": false,
+        "runs": [
+          {
+            "started_at": "2026-12-15T04:53:17+00:00",
+            "finished_at": "2026-12-15T07:59:07+00:00",
+            "status": "complete",
+            "existing_partition_behavior": "skip",
+            "partitions_processed": 10139,
+            "partitions_skipped": 0,
+            "partitions_empty_after_base_filter": 142,
+            "partitions_failed": [],
+            "rows_read": 3912585675,
+            "rows_base_filtered": 2876378360,
+            "rows_wetland_2020_masked": 2335273,
+            "rows_wetland_2020_out_of_extent": 2335273,
+            "rows_wetland_2020_outside_footprints": 28416616,
+            "rows_wetland_2020_wetland_outside_footprints": 0,
+            "rows_wetland_2020_unmapped": 28416616,
+            "rows_ecoregion_masked": 6978,
+            "partitions_dispatched": 10139
+          }
+        ]
+      },
+      "complete": true
+    }
+  }
+}

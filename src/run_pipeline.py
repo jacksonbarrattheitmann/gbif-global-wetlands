@@ -1,311 +1,155 @@
 """
-Main Pipeline Orchestration Script
+Main pipeline orchestration (revision 2026).
 
-This script orchestrates the raster-based GBIF wetlands analysis pipeline:
-1. Prepare wetlands COG (download, mosaic, and convert to Cloud-Optimized GeoTIFF)
-2. Prepare wetlands sensitivity proximity COG for buffered wetland analysis
-3. Process GBIF partitions with raster sampling to build per-species summaries
-4. Process GBIF partitions with sensitivity proximity sampling
-5. Aggregate partition summaries into global output files
+Stages, in order:
+  wetland-cog          prepare_wetlands_cog (GWL_FCS30 2020 COG)
+  sensitivity-cog      prepare_wetland_sensitivity_cog (only if sensitivity_2020 is enabled)
+  ecoregion-fill       prepare_ecoregion_fill: coastal-filled ecoregion raster (D15; no-op when
+                       ecoregion.coastal_fill_pixels is 0 or the file exists and rebuild is false)
+  gwl-prepare          prepare_gwl_fcs30d (only if annual_gwl_fcs30d is enabled; module optional)
+  gbif-pass            gbif_pass: single GBIF read feeding all enabled products (D1)
+  pixel-counts         wetland_pixel_counts (2020 COG and GWL_FCS30D per year, by ecoregion)
+  ecoregion-wetlands   export_ecoregion_wetlands (only if ecoregion_point_export is enabled; module optional)
+  outputs              generate_outputs: aggregate products + run manifests
 """
 
 import argparse
-import os
+import importlib
+import importlib.util
+import inspect
 import sys
+import time
 from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
 from loguru import logger
-import traceback
 
-from utils import load_config, setup_logging, validate_config
-import prepare_wetlands_cog
-import prepare_wetland_sensitivity_cog
-import process_gbif
-import process_gbif_sensitivity
-import generate_outputs
+from utils import load_config, product_enabled, setup_logging, validate_config
+
+# Stage name -> (candidate modules in preference order, product that gates the stage or None).
+STAGES: Dict[str, Tuple[List[str], Optional[str]]] = {
+    'wetland-cog': (['prepare_wetlands_cog'], None),
+    'sensitivity-cog': (['prepare_wetland_sensitivity_cog'], 'sensitivity_2020'),
+    'ecoregion-fill': (['prepare_ecoregion_fill'], None),
+    'gwl-prepare': (['prepare_gwl_fcs30d'], 'annual_gwl_fcs30d'),
+    'gbif-pass': (['gbif_pass'], None),
+    'pixel-counts': (['wetland_pixel_counts'], None),
+    'ecoregion-wetlands': (['export_ecoregion_wetlands'], 'ecoregion_point_export'),
+    'outputs': (['generate_outputs'], None),
+}
 
 
-def run_pipeline(config_path: str = "config.yaml",
-                 skip_wetland_processing: bool = False,
-                 skip_wetland_sensitivity_preparation: bool = False,
-                 skip_gbif_processing: bool = False,
-                 skip_gbif_sensitivity_processing: bool = False,
-                 skip_output_generation: bool = False,
-                 skip_main_output_generation: bool = False,
-                 skip_sensitivity_output_generation: bool = False):
+def _resolve_stage_entry(stage: str) -> Optional[Tuple[str, Callable[[str], None]]]:
+    """Return (module name, main function) for the first available module of a stage."""
+    for module_name in STAGES[stage][0]:
+        if importlib.util.find_spec(module_name) is not None:
+            return module_name, importlib.import_module(module_name).main
+    return None
+
+
+def _call_stage_main(stage_main: Callable[..., Any], module_name: str, config_path: str) -> None:
     """
-    Run the complete analysis pipeline
+    Call a stage's main() with the config path. Supported signatures:
+    main(config_path), main(argv) (argparse list) and main() (reads sys.argv).
+    A non-zero int return value or SystemExit code fails the stage.
+    """
+    params = inspect.signature(stage_main).parameters
+    argv = ['--config', config_path]
+    saved_argv = sys.argv
+    try:
+        if 'config_path' in params:
+            result = stage_main(config_path)
+        elif 'argv' in params:
+            result = stage_main(argv)
+        else:
+            sys.argv = [module_name] + argv
+            result = stage_main()
+    except SystemExit as exc:
+        result = exc.code
+    finally:
+        sys.argv = saved_argv
+    if isinstance(result, int) and result != 0:
+        raise RuntimeError(f"{module_name}.main returned exit code {result}")
+    if isinstance(result, str):
+        raise RuntimeError(f"{module_name}.main exited: {result}")
+
+
+def run_pipeline(config_path: str, stages: List[str]) -> int:
+    """
+    Run the selected stages in pipeline order.
 
     Args:
         config_path: Path to configuration file
-        skip_wetland_processing: Skip wetlands COG preparation step
-        skip_wetland_sensitivity_preparation: Skip sensitivity proximity COG preparation step
-        skip_gbif_processing: Skip GBIF processing step
-        skip_gbif_sensitivity_processing: Skip GBIF sensitivity processing step
-        skip_output_generation: Skip all output generation
-        skip_main_output_generation: Skip main output generation
-        skip_sensitivity_output_generation: Skip sensitivity output generation
+        stages: Stage names to run (others are skipped)
+
+    Returns:
+        Process exit code (0 success, 1 failure)
     """
     start_time = datetime.now()
+    config = load_config(config_path)
+    setup_logging(config)
+    logger.info("=" * 80)
+    logger.info(f"GBIF GLOBAL WETLANDS PIPELINE | config={config_path} | snapshot={config['gbif']['snapshot_date']}")
+    logger.info("=" * 80)
 
     try:
-        # Load and validate configuration
-        logger.info("Loading configuration...")
-        config = load_config(config_path)
-        setup_logging(config)
-
-        logger.info("=" * 80)
-        logger.info("GBIF GLOBAL WETLANDS ANALYSIS PIPELINE")
-        logger.info("=" * 80)
-        logger.info(f"Start time: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        logger.info(f"Configuration: {config_path}")
-        logger.info("=" * 80)
-
-        # Validate configuration
         validate_config(config)
+        enabled = [name for name in (config.get('products') or {}) if product_enabled(config, name)]
+        logger.info(f"Enabled products: {', '.join(enabled) or 'none'}")
+        logger.info(f"Stages requested: {', '.join(stages) or 'none'}")
 
-        # Print configuration summary
-        logger.info("\nPipeline Configuration:")
-        logger.info(f"  Local data root: {config['local_storage']['base_dir']}")
-        logger.info(f"  Wetlands tiles: {config['local_storage']['wetlands_tile_dir']}")
-        logger.info(f"  Ecoregion COG: {config['local_storage']['ecoregion_cog_path']}")
-        logger.info(f"  GBIF source bucket: {config['gbif']['bucket']}")
-        logger.info(f"  GBIF snapshot: {config['gbif'].get('snapshot_date')}")
-        logger.info(f"  Process all tiles: {config['wetlands']['process_all']}")
-        logger.info(f"  Sensitivity enabled: {config.get('sensitivity', {}).get('enabled', True)}")
-
-        if not config['wetlands']['process_all']:
-            tile_folders = config['wetlands'].get('tile_folders', [])
-            logger.info(f"  Tile folders to process: {len(tile_folders)} ({', '.join(tile_folders)})")
-
-        logger.info(
-            f"  GBIF processing workers: {config['processing']['gbif_processing']['parallel_workers']}"
-        )
-        logger.info(
-            "  Existing partition behavior: "
-            f"{config['processing']['gbif_processing'].get('existing_partition_behavior', 'skip')}"
-        )
-        env_behavior = os.getenv('GBIF_EXISTING_PARTITION_BEHAVIOR')
-        if env_behavior:
-            logger.info(f"  Existing partition behavior override (env): {env_behavior}")
-        logger.info(
-            f"  Partition summary format: {config['outputs']['partition_summary_format']}"
-        )
-        logger.info(
-            f"  Final summary format: {config['outputs']['final_format']} (written per year)"
-        )
-
-        # Step 1: Prepare wetlands COG
-        if not skip_wetland_processing:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 1: WETLAND COG PREPARATION")
+        for stage in STAGES:
+            if stage not in stages:
+                logger.info(f"[{stage}] skipped (flag)")
+                continue
+            gate = STAGES[stage][1]
+            if gate is not None and not product_enabled(config, gate):
+                logger.info(f"[{stage}] skipped ({gate} disabled)")
+                continue
+            entry = _resolve_stage_entry(stage)
+            if entry is None:
+                logger.warning(f"[{stage}] not available yet (module {STAGES[stage][0][0]} missing); skipped")
+                continue
+            module_name, stage_main = entry
             logger.info("=" * 80)
+            logger.info(f"[{stage}] running {module_name}.main")
+            stage_start = time.monotonic()
+            _call_stage_main(stage_main, module_name, config_path)
+            logger.info(f"[{stage}] done in {(time.monotonic() - stage_start) / 60:.1f} min")
 
-            try:
-                prepare_wetlands_cog.main(config_path)
-                logger.info("Step 1 completed successfully")
-            except Exception as e:
-                logger.error(f"Step 1 failed: {str(e)}")
-                logger.error(traceback.format_exc())
-                raise
-        else:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 1: WETLAND COG PREPARATION - SKIPPED")
-            logger.info("=" * 80)
-
-        # Step 2: Prepare sensitivity proximity COG
-        if not skip_wetland_sensitivity_preparation:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: WETLAND SENSITIVITY PROXIMITY COG PREPARATION")
-            logger.info("=" * 80)
-
-            try:
-                prepare_wetland_sensitivity_cog.main(config_path)
-                logger.info("Step 2 completed successfully")
-            except Exception as e:
-                logger.error(f"Step 2 failed: {str(e)}")
-                logger.error(traceback.format_exc())
-                raise
-        else:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 2: WETLAND SENSITIVITY PROXIMITY COG PREPARATION - SKIPPED")
-            logger.info("=" * 80)
-
-        # Step 3: Process GBIF partitions with raster sampling
-        if not skip_gbif_processing:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: GBIF RASTER SAMPLING")
-            logger.info("=" * 80)
-
-            try:
-                process_gbif.main(config_path)
-                logger.info("Step 3 completed successfully")
-            except Exception as e:
-                logger.error(f"Step 3 failed: {str(e)}")
-                logger.error(traceback.format_exc())
-                raise
-        else:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 3: GBIF RASTER SAMPLING - SKIPPED")
-            logger.info("=" * 80)
-
-        # Step 4: Process GBIF partitions for sensitivity analysis
-        if not skip_gbif_sensitivity_processing:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 4: GBIF SENSITIVITY RASTER SAMPLING")
-            logger.info("=" * 80)
-
-            try:
-                process_gbif_sensitivity.main(config_path)
-                logger.info("Step 4 completed successfully")
-            except Exception as e:
-                logger.error(f"Step 4 failed: {str(e)}")
-                logger.error(traceback.format_exc())
-                raise
-        else:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 4: GBIF SENSITIVITY RASTER SAMPLING - SKIPPED")
-            logger.info("=" * 80)
-
-        # Step 5: Aggregate global summaries
-        if not skip_output_generation:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 5: GLOBAL SUMMARY OUTPUT GENERATION")
-            logger.info("=" * 80)
-
-            try:
-                generate_outputs.main(
-                    config_path,
-                    skip_main=skip_main_output_generation,
-                    skip_sensitivity=skip_sensitivity_output_generation,
-                )
-                logger.info("Step 5 completed successfully")
-            except Exception as e:
-                logger.error(f"Step 5 failed: {str(e)}")
-                logger.error(traceback.format_exc())
-                raise
-        else:
-            logger.info("\n" + "=" * 80)
-            logger.info("STEP 5: GLOBAL SUMMARY OUTPUT GENERATION - SKIPPED")
-            logger.info("=" * 80)
-
-        # Pipeline complete
-        end_time = datetime.now()
-        duration = end_time - start_time
-
-        logger.info("\n" + "=" * 80)
-        logger.info("PIPELINE COMPLETED SUCCESSFULLY")
         logger.info("=" * 80)
-        logger.info(f"Start time:    {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        logger.info(f"End time:      {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        logger.info(f"Duration:      {duration}")
-        logger.info("=" * 80)
-
+        logger.info(f"PIPELINE COMPLETED in {datetime.now() - start_time}")
         return 0
-
-    except Exception as e:
-        logger.error("\n" + "=" * 80)
-        logger.error("PIPELINE FAILED")
-        logger.error("=" * 80)
-        logger.error(f"Error: {str(e)}")
-        logger.error(traceback.format_exc())
-
-        end_time = datetime.now()
-        duration = end_time - start_time
-        logger.error(f"Failed after: {duration}")
-        logger.error("=" * 80)
-
+    except Exception:
+        logger.exception(f"PIPELINE FAILED after {datetime.now() - start_time}")
         return 1
 
 
-def main():
-    """Main entry point"""
+def main() -> None:
+    """Command-line entry point."""
     parser = argparse.ArgumentParser(
         description="GBIF Global Wetlands Analysis Pipeline",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Run full pipeline
-  python run_pipeline.py --config config.yaml
-
-  # Run with specific steps skipped
-  python run_pipeline.py --skip-wetland-processing
-
-  # Run only output generation (assumes prior steps completed)
-  python run_pipeline.py --skip-wetland-processing --skip-wetland-sensitivity-preparation --skip-gbif-processing --skip-gbif-sensitivity-processing
-
-  # Run individual steps
-  python prepare_wetlands_cog.py --config config.yaml
-  python prepare_wetland_sensitivity_cog.py --config config.yaml
-  python process_gbif.py --config config.yaml
-  python process_gbif_sensitivity.py --config config.yaml
-  python generate_outputs.py --config config.yaml
-        """
+  python src/run_pipeline.py --config config.yaml
+  python src/run_pipeline.py --skip-wetland-cog --skip-sensitivity-cog --skip-gwl-prepare
+  python src/run_pipeline.py --only outputs
+        """,
     )
-
-    parser.add_argument(
-        "--config",
-        type=str,
-        default="config.yaml",
-        help="Path to configuration file (default: config.yaml)"
-    )
-
-    parser.add_argument(
-        "--skip-wetland-processing",
-        action="store_true",
-        help="Skip wetland COG preparation step (use existing raster)"
-    )
-
-    parser.add_argument(
-        "--skip-gbif-processing",
-        action="store_true",
-        help="Skip GBIF processing step (use existing processed data)"
-    )
-
-    parser.add_argument(
-        "--skip-wetland-sensitivity-preparation",
-        action="store_true",
-        help="Skip wetland sensitivity proximity COG preparation step"
-    )
-
-    parser.add_argument(
-        "--skip-gbif-sensitivity-processing",
-        action="store_true",
-        help="Skip GBIF sensitivity processing step (use existing sensitivity summaries)"
-    )
-
-    parser.add_argument(
-        "--skip-output-generation",
-        action="store_true",
-        help="Skip all final aggregation/output generation steps"
-    )
-
-    parser.add_argument(
-        "--skip-main-output-generation",
-        action="store_true",
-        help="Skip main class-level output aggregation"
-    )
-
-    parser.add_argument(
-        "--skip-sensitivity-output-generation",
-        action="store_true",
-        help="Skip sensitivity output aggregation"
-    )
-
+    parser.add_argument("--config", type=str, default="config.yaml",
+                        help="Path to configuration file (default: config.yaml)")
+    parser.add_argument("--only", choices=list(STAGES), action="append", default=None,
+                        help="Run only this stage (repeatable); overrides --skip-* flags")
+    for stage in STAGES:
+        parser.add_argument(f"--skip-{stage}", action="store_true", help=f"Skip the {stage} stage")
     args = parser.parse_args()
 
-    # Run pipeline
-    exit_code = run_pipeline(
-        config_path=args.config,
-        skip_wetland_processing=args.skip_wetland_processing,
-        skip_wetland_sensitivity_preparation=args.skip_wetland_sensitivity_preparation,
-        skip_gbif_processing=args.skip_gbif_processing,
-        skip_gbif_sensitivity_processing=args.skip_gbif_sensitivity_processing,
-        skip_output_generation=args.skip_output_generation,
-        skip_main_output_generation=args.skip_main_output_generation,
-        skip_sensitivity_output_generation=args.skip_sensitivity_output_generation,
-    )
-
-    sys.exit(exit_code)
+    if args.only:
+        stages = list(args.only)
+    else:
+        stages = [stage for stage in STAGES if not getattr(args, f"skip_{stage.replace('-', '_')}")]
+    sys.exit(run_pipeline(args.config, stages))
 
 
 if __name__ == "__main__":

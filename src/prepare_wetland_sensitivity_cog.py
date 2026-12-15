@@ -19,6 +19,7 @@ from utils import (
     ensure_directory,
     ensure_parent_directory,
     load_config,
+    product_enabled,
     setup_logging,
     validate_config,
 )
@@ -186,9 +187,8 @@ def main(config_path: str = "config.yaml") -> None:
     logger.info("WETLAND SENSITIVITY PROXIMITY COG PREPARATION")
     logger.info("=" * 80)
 
-    sensitivity_cfg = config.get('sensitivity', {})
-    if not sensitivity_cfg.get('enabled', True):
-        logger.info("Sensitivity analysis disabled in config; skipping sensitivity COG preparation.")
+    if not product_enabled(config, 'sensitivity_2020'):
+        logger.info("products.sensitivity_2020 is disabled; skipping sensitivity COG preparation.")
         return
 
     log_memory_usage("[Start]")

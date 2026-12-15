@@ -1,0 +1,8 @@
+group,label,realm,n_records_fetched,n_points_after_pipeline_filters,n_species,pct_on_wetland_class,n_on_wetland_class,n_species_with_wetland_obs,pct_class_0,pct_outside_wetland_cog_extent,pct_outside_2020_tile_footprints,pct_outside_fcs30d_tile_footprints,pct_ecoregion_minus1,pct_ecoregion_0,pct_ecoregion_raster_oceania,pct_resolve_polygon_oceania,pct_resolve_polygon_none,pct_raster0_but_polygon_land,pct_raster_eq_polygon
+hawaii,Hawai'i (main islands),Oceania,15000,13590,1645,0.0,0,0,100.0,0.0,100.0,100.0,0.0,61.42,38.58,40.64,59.36,5.96,32.91
+fiji,Fiji,Oceania,8018,7097,1631,0.0,0,0,100.0,13.77,99.97,99.97,0.0,83.37,16.63,16.84,83.16,1.92,14.92
+samoa,Samoa,Oceania,1545,1505,524,0.0,0,0,100.0,0.0,100.0,100.0,0.0,30.7,69.3,63.46,36.54,0.33,63.12
+guam_marianas,Guam + N. Mariana Is.,Oceania,10359,9563,1227,0.0,0,0,100.0,0.0,100.0,100.0,0.0,50.89,49.11,45.46,54.54,3.86,41.6
+french_polynesia,French Polynesia (Society Is.),Oceania,12203,9309,1627,0.0,0,0,100.0,0.0,100.0,100.0,0.0,68.73,31.27,32.47,67.53,4.64,27.83
+tonga,Tonga (Tongatapu + 'Eua),Oceania,5034,4648,869,0.0,0,0,100.0,28.49,100.0,100.0,0.0,78.16,21.84,19.38,80.62,4.73,14.65
+puerto_rico,"Puerto Rico (control, Neotropic)",Neotropic,12207,10792,1568,8.98,969,337,91.02,0.0,0.0,0.0,0.0,23.03,0.0,0.0,20.77,4.23,74.37

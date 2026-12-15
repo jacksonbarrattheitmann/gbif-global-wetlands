@@ -1,0 +1,37 @@
+{
+  "wetland_cog": {
+    "dtype": "uint8",
+    "nodata": null,
+    "res_deg": 0.00026949458523586124,
+    "bounds": [
+      -175.0,
+      -60.00000496232833,
+      180.00036622866577,
+      80.11130788013686
+    ],
+    "width": 1317282,
+    "height": 519904,
+    "mask_flags": [
+      "1"
+    ]
+  },
+  "ecoregion_raster": {
+    "res_deg": 0.008983152841195215,
+    "nodata": null,
+    "dtype": "uint16",
+    "bounds": [
+      -180.00441663186973,
+      -80.00395920368459,
+      180.00441663186973,
+      80.00395920368459
+    ],
+    "width": 40076,
+    "height": 17812
+  },
+  "eco_raster_value0_pixels": 532004892,
+  "n_tiles_2020": 962,
+  "n_tiles_fcs30d_2020": 957,
+  "legacy_total_observations": 304142266,
+  "legacy_wetland_observations": 34203149,
+  "legacy_n_species": 381181
+}

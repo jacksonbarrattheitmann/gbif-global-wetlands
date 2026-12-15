@@ -1,0 +1,78 @@
+{
+  "product": "wetland_pixel_counts",
+  "generated_at": "2026-12-15T08:54:49+00:00",
+  "git_commit": "39f9fdf6b8a18fa8b5fdf5e7ce57338f8086467b",
+  "ecoregion_raster": {
+    "file": "resolve_ecoregion_2017_filled_2px.tif",
+    "source_file": "resolve_ecoregion_2017.tif",
+    "coastal_fill_pixels": 2,
+    "fill_method": "value-0 cells within N pixels (Euclidean) of a non-zero cell take the nearest non-zero ECO_ID (D15)",
+    "cells_filled": 2604825,
+    "built_utc": "2026-12-15T03:43:40+00:00"
+  },
+  "status": "complete",
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "pandas": "2.3.3",
+    "rasterio": "1.5.2",
+    "gdal": "3.11.5"
+  },
+  "layers": {
+    "gwl_fcs30d": {
+      "layer": "gwl_fcs30d",
+      "years": [
+        2000,
+        2022
+      ],
+      "tiles_on_disk": {
+        "2000": 957,
+        "2001": 957,
+        "2002": 957,
+        "2003": 957,
+        "2004": 957,
+        "2005": 957,
+        "2006": 957,
+        "2007": 957,
+        "2008": 957,
+        "2009": 957,
+        "2010": 957,
+        "2011": 957,
+        "2012": 957,
+        "2013": 957,
+        "2014": 957,
+        "2015": 957,
+        "2016": 957,
+        "2017": 957,
+        "2018": 957,
+        "2019": 957,
+        "2020": 957,
+        "2021": 957,
+        "2022": 957
+      },
+      "tiles_expected_per_year": 957,
+      "max_tiles": null,
+      "classes": [
+        180,
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        255
+      ],
+      "total_definition": "total_wetland_pixels = sum(class_180..class_187); 188 and unmapped (255) excluded (D7)",
+      "files": [
+        "wetland_pixel_count_annual.csv",
+        "wetland_pixel_count_2020_vs_2020d.csv"
+      ],
+      "status": "complete",
+      "started_at": "2026-12-15T08:00:36+00:00",
+      "finished_at": "2026-12-15T08:54:49+00:00",
+      "seconds": 3253.2
+    }
+  }
+}

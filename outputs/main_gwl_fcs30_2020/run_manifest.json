@@ -1,0 +1,276 @@
+{
+  "generated_at": "2026-12-15T08:55:12+00:00",
+  "config_file": "config.yaml",
+  "git_commit": "39f9fdf6b8a18fa8b5fdf5e7ce57338f8086467b",
+  "git_dirty": false,
+  "gbif": {
+    "bucket": "gbif-open-data-ap-southeast-2",
+    "snapshot_date": "2026-12-01",
+    "base_path": "occurrence/2026-12-01/occurrence.parquet"
+  },
+  "ecoregion_raster": {
+    "file": "resolve_ecoregion_2017_filled_2px.tif",
+    "source_file": "resolve_ecoregion_2017.tif",
+    "coastal_fill_pixels": 2,
+    "fill_method": "value-0 cells within N pixels (Euclidean) of a non-zero cell take the nearest non-zero ECO_ID (D15)",
+    "cells_filled": 2604825,
+    "built_utc": "2026-12-15T03:43:40+00:00"
+  },
+  "wetland_coverage_2020": {
+    "wetland_layer": "wetlands_global_cog.tif",
+    "tile_footprints_file": "gwl_fcs30_2020_tile_footprints.csv",
+    "n_tile_footprints": 962,
+    "unmapped_code": -1,
+    "definition": "unmapped = outside the 2020 COG extent, masked, or reading 0 outside every GWL_FCS30 2020 source tile footprint (0.1 degree grid; tiles are 5-degree aligned). Reported as class_unmapped (main_2020, uncertainty_bins, ecoregion summary), unmapped (sensitivity_2020) and wetland_class -1 (point export); excluded from totals and fractions. The annual product uses its own coverage (GWL_FCS30D 255, no tile) under the same column name."
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "pandas": "2.3.3",
+    "pyarrow": "26.0.1",
+    "rasterio": "1.5.2",
+    "gdal": "3.11.5"
+  },
+  "status": "complete",
+  "products": {
+    "main_2020": {
+      "aggregation_started_at": "2026-12-15T08:55:12+00:00",
+      "aggregation_finished_at": "2026-12-15T09:00:04+00:00",
+      "years": [
+        2000,
+        2026
+      ],
+      "uncertainty_cap_m": 500.0,
+      "wetland_layer": "GWL_FCS30 2020 (static)",
+      "schema": [
+        "species",
+        "ecoregion",
+        "year",
+        "class_0",
+        "class_180",
+        "class_181",
+        "class_182",
+        "class_183",
+        "class_184",
+        "class_185",
+        "class_186",
+        "class_187",
+        "wetland_observations",
+        "total_observations",
+        "wetland_fraction",
+        "class_unmapped"
+      ],
+      "notes": [
+        "D14: class_unmapped counts records without 2020 wetland-map coverage (outside the COG extent lon -175..180 / lat -60..80.11, masked, or reading 0 outside every GWL_FCS30 2020 source tile footprint). They are excluded from total_observations and wetland_fraction; rows whose only records are unmapped are kept with total_observations 0. class_0 is now non-wetland inside mapped tiles only (it still includes ocean pixels inside tiles: the 2020 layer stores ocean as 0).",
+        "Legacy columns and their order are unchanged; class_unmapped is appended last.",
+        "D3: 2026 is a partial year (GBIF snapshot 2026-12-01)."
+      ],
+      "status": "written",
+      "intermediates_aggregated": 10139,
+      "files_written": [
+        "species_wetland_counts_2000.csv.gz",
+        "species_wetland_counts_2001.csv.gz",
+        "species_wetland_counts_2002.csv.gz",
+        "species_wetland_counts_2003.csv.gz",
+        "species_wetland_counts_2004.csv.gz",
+        "species_wetland_counts_2005.csv.gz",
+        "species_wetland_counts_2006.csv.gz",
+        "species_wetland_counts_2007.csv.gz",
+        "species_wetland_counts_2008.csv.gz",
+        "species_wetland_counts_2009.csv.gz",
+        "species_wetland_counts_2010.csv.gz",
+        "species_wetland_counts_2011.csv.gz",
+        "species_wetland_counts_2012.csv.gz",
+        "species_wetland_counts_2013.csv.gz",
+        "species_wetland_counts_2014.csv.gz",
+        "species_wetland_counts_2015.csv.gz",
+        "species_wetland_counts_2016.csv.gz",
+        "species_wetland_counts_2017.csv.gz",
+        "species_wetland_counts_2018.csv.gz",
+        "species_wetland_counts_2019.csv.gz",
+        "species_wetland_counts_2020.csv.gz",
+        "species_wetland_counts_2021.csv.gz",
+        "species_wetland_counts_2022.csv.gz",
+        "species_wetland_counts_2023.csv.gz",
+        "species_wetland_counts_2024.csv.gz",
+        "species_wetland_counts_2025.csv.gz",
+        "species_wetland_counts_2026.csv.gz"
+      ],
+      "files_skipped": [],
+      "rows_per_year": {
+        "2000": 166978,
+        "2001": 169853,
+        "2002": 186148,
+        "2003": 197960,
+        "2004": 217029,
+        "2005": 228829,
+        "2006": 231338,
+        "2007": 252690,
+        "2008": 271825,
+        "2009": 282636,
+        "2010": 305366,
+        "2011": 333874,
+        "2012": 356436,
+        "2013": 378103,
+        "2014": 415389,
+        "2015": 447637,
+        "2016": 498385,
+        "2017": 555351,
+        "2018": 647049,
+        "2019": 777744,
+        "2020": 814521,
+        "2021": 931670,
+        "2022": 1046747,
+        "2023": 1113933,
+        "2024": 1171409,
+        "2025": 1222683,
+        "2026": 1112229
+      },
+      "years_without_data": [],
+      "total_observations": 551814631,
+      "class_unmapped": 16013764,
+      "rows_only_unmapped": 183300,
+      "gbif_pass": {
+        "status": "complete",
+        "snapshot_date": "2026-12-01",
+        "base_filters": {
+          "year_min": 2000,
+          "year_max": 2026,
+          "kingdoms": [
+            "Plantae",
+            "Animalia"
+          ],
+          "exclude_basis_of_record": [
+            "LIVING_SPECIMEN",
+            "FOSSIL_SPECIMEN"
+          ],
+          "taxon_rank": "SPECIES",
+          "require_coordinates": true
+        },
+        "uncertainty_cap_m": 500.0,
+        "partitions_available": 10139,
+        "max_partitions": null,
+        "partition_start": 1,
+        "partition_end": 10139,
+        "total_partitions": 10139,
+        "coverage": {
+          "expected": 10139,
+          "present": 10139,
+          "missing_count": 0,
+          "missing_examples": []
+        },
+        "mixed_settings_risk": false,
+        "runs": [
+          {
+            "started_at": "2026-12-15T04:53:17+00:00",
+            "finished_at": "2026-12-15T07:59:07+00:00",
+            "status": "complete",
+            "existing_partition_behavior": "skip",
+            "partitions_processed": 10139,
+            "partitions_skipped": 0,
+            "partitions_empty_after_base_filter": 142,
+            "partitions_failed": [],
+            "rows_read": 3912585675,
+            "rows_base_filtered": 2876378360,
+            "rows_wetland_2020_masked": 2335273,
+            "rows_wetland_2020_out_of_extent": 2335273,
+            "rows_wetland_2020_outside_footprints": 28416616,
+            "rows_wetland_2020_wetland_outside_footprints": 0,
+            "rows_wetland_2020_unmapped": 28416616,
+            "rows_ecoregion_masked": 6978,
+            "partitions_dispatched": 10139
+          }
+        ]
+      },
+      "complete": true
+    },
+    "sensitivity_2020": {
+      "aggregation_started_at": "2026-12-15T09:00:04+00:00",
+      "aggregation_finished_at": "2026-12-15T09:04:09+00:00",
+      "years": [
+        2000,
+        2026
+      ],
+      "uncertainty_cap_m": 500.0,
+      "buffer_pixels": [
+        1,
+        3
+      ],
+      "schema": [
+        "species",
+        "ecoregion",
+        "year",
+        "wetland_buffer1",
+        "non_wetland_buffer1",
+        "wetland_buffer3",
+        "non_wetland_buffer3",
+        "unmapped"
+      ],
+      "notes": [
+        "D14: `unmapped` counts records without 2020 wetland-map coverage (wetland_class_2020 == -1: outside the 2020 COG extent, masked, or outside every 2020 tile footprint) or outside the proximity raster. They are excluded from wetland_bufferN and non_wetland_bufferN (fixes Oceania report N1: the legacy run counted points west of 175W / south of 60S as wetland at every buffer).",
+        "Proximity 255 / nodata inside the raster = no wetland within the max distance -> non-wetland.",
+        "Legacy columns and their order are unchanged; `unmapped` is appended last."
+      ],
+      "status": "written",
+      "intermediates_aggregated": 10139,
+      "files_written": [
+        "species_wetland_sensitivity_counts.csv.gz"
+      ],
+      "rows": 14333812,
+      "unmapped": 16013764,
+      "gbif_pass": {
+        "status": "complete",
+        "snapshot_date": "2026-12-01",
+        "base_filters": {
+          "year_min": 2000,
+          "year_max": 2026,
+          "kingdoms": [
+            "Plantae",
+            "Animalia"
+          ],
+          "exclude_basis_of_record": [
+            "LIVING_SPECIMEN",
+            "FOSSIL_SPECIMEN"
+          ],
+          "taxon_rank": "SPECIES",
+          "require_coordinates": true
+        },
+        "uncertainty_cap_m": 500.0,
+        "partitions_available": 10139,
+        "max_partitions": null,
+        "partition_start": 1,
+        "partition_end": 10139,
+        "total_partitions": 10139,
+        "coverage": {
+          "expected": 10139,
+          "present": 10139,
+          "missing_count": 0,
+          "missing_examples": []
+        },
+        "mixed_settings_risk": false,
+        "runs": [
+          {
+            "started_at": "2026-12-15T04:53:17+00:00",
+            "finished_at": "2026-12-15T07:59:07+00:00",
+            "status": "complete",
+            "existing_partition_behavior": "skip",
+            "partitions_processed": 10139,
+            "partitions_skipped": 0,
+            "partitions_empty_after_base_filter": 142,
+            "partitions_failed": [],
+            "rows_read": 3912585675,
+            "rows_base_filtered": 2876378360,
+            "rows_wetland_2020_masked": 2335273,
+            "rows_wetland_2020_out_of_extent": 2335273,
+            "rows_wetland_2020_outside_footprints": 28416616,
+            "rows_wetland_2020_wetland_outside_footprints": 0,
+            "rows_wetland_2020_unmapped": 28416616,
+            "rows_ecoregion_masked": 6978,
+            "partitions_dispatched": 10139
+          }
+        ]
+      },
+      "complete": true
+    }
+  }
+}

@@ -1,33 +1,36 @@
-# Core Data Processing
-# Pin numpy <2.0 to avoid binary compatibility issues
-numpy==1.26.4
-pandas==2.2.2
-pyarrow==15.0.2
-fastparquet==2024.2.0
+# Python dependencies for the GBIF Global Wetlands pipeline (revision 2026).
+# Pinned for reproducibility; resolved together on Python 3.12 (Ubuntu 24.04, GDAL 3.11 image).
+#
+# Docker: rasterio is compiled from source against the image's GDAL
+#   (pip install --no-binary rasterio ...), so Python and the GDAL CLI tools share ONE GDAL
+#   build (with ZSTD). See Dockerfile.
+# Local venv (macOS/Linux): plain `pip install -r requirements.txt` uses the rasterio wheel,
+#   which bundles its own GDAL (also built with ZSTD).
 
-# Geospatial Libraries (installed from apt, listed here for reference)
-# geopandas - from apt (python3-geopandas via dependencies)
-# rasterio - from apt (python3-rasterio)
-# shapely - from apt (python3-shapely)
-# fiona - from apt (python3-fiona)
-pyproj==3.6.1
-rtree==1.2.0  # Spatial indexing
+# Core data processing
+numpy==2.3.5
+pandas==2.3.3
+pyarrow==26.0.1
+duckdb==2.0.1
 
-# Distributed Computing
-dask[complete]==2024.3.1
-dask-geopandas==0.3.1
-distributed==2024.3.1
+# Geospatial
+rasterio==1.5.2
+geopandas==1.2.1
+shapely==2.2.0
+pyproj==3.8.0
 
-# AWS Integration
-boto3==1.34.84
-s3fs==2024.3.1
-awswrangler==3.7.3
+# AWS / remote IO (s3fs is used by pandas.read_parquet(storage_options={"anon": True}))
+boto3==1.43.117
+s3fs==2026.9.0          # modern s3fs (aiobotocore-based); 0.4.x is incompatible with current fsspec
+fsspec==2026.9.0        # must match s3fs
+aiobotocore==3.10.0     # resolved with boto3/botocore 1.43.117
+requests==2.34.2
 
 # Utilities
-pyyaml==6.0.1
-tqdm==4.66.2
-loguru==0.7.2
-psutil==5.9.8
+pyyaml==6.0.4
+loguru==0.8.0
+psutil==7.2.2
+tqdm==4.70.1
 
-# Optional - for testing
-pytest==8.1.1
+# Testing
+pytest==9.2.0

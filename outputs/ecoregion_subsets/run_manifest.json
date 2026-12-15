@@ -1,0 +1,246 @@
+{
+  "generated_at": "2026-12-15T08:55:12+00:00",
+  "config_file": "config.yaml",
+  "git_commit": "39f9fdf6b8a18fa8b5fdf5e7ce57338f8086467b",
+  "git_dirty": false,
+  "gbif": {
+    "bucket": "gbif-open-data-ap-southeast-2",
+    "snapshot_date": "2026-12-01",
+    "base_path": "occurrence/2026-12-01/occurrence.parquet"
+  },
+  "ecoregion_raster": {
+    "file": "resolve_ecoregion_2017_filled_2px.tif",
+    "source_file": "resolve_ecoregion_2017.tif",
+    "coastal_fill_pixels": 2,
+    "fill_method": "value-0 cells within N pixels (Euclidean) of a non-zero cell take the nearest non-zero ECO_ID (D15)",
+    "cells_filled": 2604825,
+    "built_utc": "2026-12-15T03:43:40+00:00"
+  },
+  "wetland_coverage_2020": {
+    "wetland_layer": "wetlands_global_cog.tif",
+    "tile_footprints_file": "gwl_fcs30_2020_tile_footprints.csv",
+    "n_tile_footprints": 962,
+    "unmapped_code": -1,
+    "definition": "unmapped = outside the 2020 COG extent, masked, or reading 0 outside every GWL_FCS30 2020 source tile footprint (0.1 degree grid; tiles are 5-degree aligned). Reported as class_unmapped (main_2020, uncertainty_bins, ecoregion summary), unmapped (sensitivity_2020) and wetland_class -1 (point export); excluded from totals and fractions. The annual product uses its own coverage (GWL_FCS30D 255, no tile) under the same column name."
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "pandas": "2.3.3",
+    "pyarrow": "26.0.1",
+    "rasterio": "1.5.2",
+    "gdal": "3.11.5"
+  },
+  "status": "complete",
+  "products": {
+    "ecoregion_point_export": {
+      "aggregation_started_at": "2026-12-15T09:05:26+00:00",
+      "aggregation_finished_at": "2026-12-15T09:05:52+00:00",
+      "status": "written",
+      "task": "T4 points / T5a",
+      "decisions": [
+        "D2",
+        "D5",
+        "D6",
+        "D8",
+        "D9",
+        "D14",
+        "D15"
+      ],
+      "wetland_class_note": "wetland_class = GWL_FCS30 2020 class (0, 180..187) or -1 = unmapped (D14: outside the 2020 COG extent, masked, or outside every 2020 tile footprint); summary_by_ecoregion.csv: class_unmapped.",
+      "uncertainty_cap_applied_m": null,
+      "uncertainty_note": "D2: the 500 m cap is NOT applied to this product unless uncertainty_max_m is set; NaN coordinateuncertaintyinmeters = unknown",
+      "ecoregions": [
+        488,
+        9,
+        749,
+        396,
+        231
+      ],
+      "partition_intermediates": 10139,
+      "files_written": [
+        "ecoregion_subsets/points/gbif_points_eco_488.parquet",
+        "ecoregion_subsets/points/gbif_points_eco_9.parquet",
+        "ecoregion_subsets/points/gbif_points_eco_749.parquet",
+        "ecoregion_subsets/points/gbif_points_eco_396.parquet",
+        "ecoregion_subsets/points/gbif_points_eco_231.parquet",
+        "summary_by_ecoregion.csv",
+        "catalog.csv",
+        "catalog.json"
+      ],
+      "files_skipped": [],
+      "geoparquet": {
+        "crs": "EPSG:4326",
+        "geometry_encoding": "WKB",
+        "row_group_size": 1000000,
+        "compression": "zstd",
+        "covering_bbox": false,
+        "sort_order": [
+          "species",
+          "decimallatitude",
+          "decimallongitude",
+          "year",
+          "coordinateuncertaintyinmeters",
+          "wetland_class"
+        ],
+        "columns": [
+          "species",
+          "decimallongitude",
+          "decimallatitude",
+          "wetland_class",
+          "coordinateuncertaintyinmeters",
+          "year",
+          "geometry"
+        ]
+      },
+      "per_ecoregion": [
+        {
+          "ecoregion": 488,
+          "eco_name": "Orinoco Delta swamp forests",
+          "n_points": 21287,
+          "n_points_wetland": 12167,
+          "bbox_minx": -68.307841,
+          "bbox_miny": 7.647128,
+          "bbox_maxx": -59.206304,
+          "bbox_maxy": 10.814125,
+          "points_file": "ecoregion_subsets/points/gbif_points_eco_488.parquet",
+          "points_bytes": 96576,
+          "s3_points_uri": "s3://csdr-gbif-global-wetlands/ecoregion_subsets/points/gbif_points_eco_488.parquet",
+          "n_species": 931,
+          "n_uncertainty_unknown": 20551,
+          "n_points_unmapped": 0,
+          "year_min": 2000,
+          "year_max": 2026
+        },
+        {
+          "ecoregion": 9,
+          "eco_name": "Eastern Arc forests",
+          "n_points": 106803,
+          "n_points_wetland": 49,
+          "bbox_minx": 35.10002,
+          "bbox_miny": -8.84917,
+          "bbox_maxx": 38.8003,
+          "bbox_maxy": -3.274496,
+          "points_file": "ecoregion_subsets/points/gbif_points_eco_9.parquet",
+          "points_bytes": 638857,
+          "s3_points_uri": "s3://csdr-gbif-global-wetlands/ecoregion_subsets/points/gbif_points_eco_9.parquet",
+          "n_species": 4469,
+          "n_uncertainty_unknown": 86964,
+          "n_points_unmapped": 0,
+          "year_min": 2000,
+          "year_max": 2026
+        },
+        {
+          "ecoregion": 749,
+          "eco_name": "Altai alpine meadow and tundra",
+          "n_points": 81468,
+          "n_points_wetland": 4649,
+          "bbox_minx": 81.580456,
+          "bbox_miny": 46.122787,
+          "bbox_maxx": 93.366014,
+          "bbox_maxy": 50.583692,
+          "points_file": "ecoregion_subsets/points/gbif_points_eco_749.parquet",
+          "points_bytes": 1809652,
+          "s3_points_uri": "s3://csdr-gbif-global-wetlands/ecoregion_subsets/points/gbif_points_eco_749.parquet",
+          "n_species": 3518,
+          "n_uncertainty_unknown": 29699,
+          "n_points_unmapped": 0,
+          "year_min": 2000,
+          "year_max": 2026
+        },
+        {
+          "ecoregion": 396,
+          "eco_name": "Northern Shortgrass prairie",
+          "n_points": 7794640,
+          "n_points_wetland": 1063361,
+          "bbox_minx": -113.778586,
+          "bbox_miny": 42.1366,
+          "bbox_maxx": -97.859628,
+          "bbox_maxy": 52.656008,
+          "points_file": "ecoregion_subsets/points/gbif_points_eco_396.parquet",
+          "points_bytes": 73171221,
+          "s3_points_uri": "s3://csdr-gbif-global-wetlands/ecoregion_subsets/points/gbif_points_eco_396.parquet",
+          "n_species": 9301,
+          "n_uncertainty_unknown": 7377418,
+          "n_points_unmapped": 0,
+          "year_min": 2000,
+          "year_max": 2026
+        },
+        {
+          "ecoregion": 231,
+          "eco_name": "Greater Negros-Panay rain forests",
+          "n_points": 186190,
+          "n_points_wetland": 28218,
+          "bbox_minx": 121.68361,
+          "bbox_miny": 9.02301,
+          "bbox_maxx": 124.0835,
+          "bbox_maxy": 12.9461,
+          "points_file": "ecoregion_subsets/points/gbif_points_eco_231.parquet",
+          "points_bytes": 1476611,
+          "s3_points_uri": "s3://csdr-gbif-global-wetlands/ecoregion_subsets/points/gbif_points_eco_231.parquet",
+          "n_species": 6975,
+          "n_uncertainty_unknown": 147889,
+          "n_points_unmapped": 0,
+          "year_min": 2000,
+          "year_max": 2026
+        }
+      ],
+      "wetland_cogs_manifest": "run_manifest_wetland_cogs.json",
+      "started_utc": "2026-12-15T09:05:26Z",
+      "finished_utc": "2026-12-15T09:05:51Z",
+      "gbif_pass": {
+        "status": "complete",
+        "snapshot_date": "2026-12-01",
+        "base_filters": {
+          "year_min": 2000,
+          "year_max": 2026,
+          "kingdoms": [
+            "Plantae",
+            "Animalia"
+          ],
+          "exclude_basis_of_record": [
+            "LIVING_SPECIMEN",
+            "FOSSIL_SPECIMEN"
+          ],
+          "taxon_rank": "SPECIES",
+          "require_coordinates": true
+        },
+        "uncertainty_cap_m": null,
+        "partitions_available": 10139,
+        "max_partitions": null,
+        "partition_start": 1,
+        "partition_end": 10139,
+        "total_partitions": 10139,
+        "coverage": {
+          "expected": 10139,
+          "present": 10139,
+          "missing_count": 0,
+          "missing_examples": []
+        },
+        "mixed_settings_risk": false,
+        "runs": [
+          {
+            "started_at": "2026-12-15T04:53:17+00:00",
+            "finished_at": "2026-12-15T07:59:07+00:00",
+            "status": "complete",
+            "existing_partition_behavior": "skip",
+            "partitions_processed": 10139,
+            "partitions_skipped": 0,
+            "partitions_empty_after_base_filter": 142,
+            "partitions_failed": [],
+            "rows_read": 3912585675,
+            "rows_base_filtered": 2876378360,
+            "rows_wetland_2020_masked": 2335273,
+            "rows_wetland_2020_out_of_extent": 2335273,
+            "rows_wetland_2020_outside_footprints": 28416616,
+            "rows_wetland_2020_wetland_outside_footprints": 0,
+            "rows_wetland_2020_unmapped": 28416616,
+            "rows_ecoregion_masked": 6978,
+            "partitions_dispatched": 10139
+          }
+        ]
+      },
+      "complete": true
+    }
+  }
+}

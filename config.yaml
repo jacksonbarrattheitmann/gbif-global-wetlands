@@ -1,7 +1,10 @@
-# GBIF Global Wetlands Analysis - Local Workstation Configuration
+# GBIF Global Wetlands Analysis - pipeline configuration (revision 2026)
+# Design and decision numbers (D1..D16): helpers/revision_2026_architecture.md
+#
+# ${HOME} and ${REPO_DIR} are expanded by utils.load_config. REPO_DIR defaults to the
+# repository root (parent of src/) when not set in the environment.
 
-# Local storage configuration
-# Expected layout under ${HOME}/gbif_global_wetlands/data mirrors project S3 bucket paths.
+# Local storage. Layout under ${HOME}/gbif_global_wetlands/data mirrors the project S3 bucket.
 local_storage:
   base_dir: "${HOME}/gbif_global_wetlands/data"
   wetlands_tile_dir: "${HOME}/gbif_global_wetlands/data/wetlands_data"
@@ -9,22 +12,32 @@ local_storage:
   wetlands_vrt_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_global_mosaic.vrt"
   wetland_sensitivity_proximity_cog_path: "${HOME}/gbif_global_wetlands/data/wetlands_data/cog/wetlands_sensitivity_proximity_px3_cog.tif"
   ecoregion_cog_path: "${HOME}/gbif_global_wetlands/data/ecoregion_data/resolve_ecoregion_2017.tif"
-  gbif_summary_dir: "${HOME}/gbif_global_wetlands/data/intermediate/gbif_summaries"
-  gbif_sensitivity_summary_dir: "${HOME}/gbif_global_wetlands/data/intermediate/gbif_sensitivity_summaries"
-  output_dir: "${HOME}/gbif_global_wetlands/data/outputs"
+  # D15: coastal-filled ecoregion raster built by the ecoregion-fill stage; {pixels} is
+  # replaced by ecoregion.coastal_fill_pixels. Used everywhere instead of ecoregion_cog_path
+  # when coastal_fill_pixels > 0 (utils.resolve_ecoregion_raster_path).
+  ecoregion_filled_cog_path: "${HOME}/gbif_global_wetlands/data/ecoregion_data/resolve_ecoregion_2017_filled_{pixels}px.tif"
+  # D5: final outputs go straight into the tracked repo outputs/ tree (one subdir per product).
+  output_root: "${REPO_DIR}/outputs"
+  # Per-product partition intermediates: <intermediate_dir>/<product>/<prefix>_<partition:05d>.parquet
+  intermediate_dir: "${HOME}/gbif_global_wetlands/data/intermediate"
+  gwl_fcs30d_dir: "${HOME}/gbif_global_wetlands/data/wetlands_data/GWL_FCS30D"
+  ecoregion_subsets_dir: "${HOME}/gbif_global_wetlands/data/ecoregion_subsets"
   log_dir: "${HOME}/gbif_global_wetlands/data/logs"
   temp_dir: "${HOME}/gbif_global_wetlands/data/tmp"
 
-# GBIF Data Configuration (public bucket remains online)
+# GBIF occurrence data (public bucket, anonymous access)
 gbif:
   bucket: "gbif-open-data-ap-southeast-2"
-  snapshot_date: "2026-02-01"
-  base_path: "occurrence/2026-02-01/occurrence.parquet"
+  snapshot_date: "2026-12-01"
+  base_path: "occurrence/2026-12-01/occurrence.parquet"
 
+  # D2: BASE filters are applied by the GBIF pass to every row. The uncertainty cap
+  # (coordinate_uncertainty_max_m) is NOT applied by the pass; main_2020,
+  # sensitivity_2020 and annual_gwl_fcs30d apply it themselves.
   filters:
     year_min: 2000
-    year_max: 2024
-    coordinate_uncertainty_max_m: 500
+    year_max: 2026          # D3: 2026 is a partial year (snapshot 2026-12-01)
+    coordinate_uncertainty_max_m: 500   # cap: not null, >= 0 and < 500 m
     kingdoms:
       - "Plantae"
       - "Animalia"
@@ -34,50 +47,48 @@ gbif:
     taxon_rank: "SPECIES"
     require_coordinates: true
 
+  # Columns read from each partition. Only what base filters and products need, which
+  # keeps S3 reads small; products request more via Product.extra_columns().
   columns:
-    - "gbifid"
-    - "scientificname"
     - "species"
     - "kingdom"
-    - "phylum"
-    - "class"
-    - "order"
-    - "family"
-    - "genus"
+    - "taxonrank"
+    - "basisofrecord"
     - "decimallatitude"
     - "decimallongitude"
     - "coordinateuncertaintyinmeters"
     - "year"
-    - "month"
-    - "day"
-    - "basisofrecord"
-    - "countrycode"
-    - "taxonrank"
 
   sampling:
     chunk_size: 50000
-    fallback_class: 0
 
-# Terrestrial Ecoregion Configuration
+# Terrestrial ecoregions (RESOLVE 2017 raster, uint16, ~1 km, NO nodata: 0 = ocean/background
+# AND ECO_ID 0 "Rock and Ice")
 ecoregion:
-  enabled: true
-  fallback_value: -1
+  fallback_value: -1        # assigned when a point falls outside the ecoregion raster (beyond +-80 lat)
+  # D15: 0-valued cells within N pixels (~N km) of a non-zero cell take the nearest
+  # non-zero ECO_ID, so coastal records/pixels count toward their ecoregion. 0 disables.
+  coastal_fill_pixels: 2
 
-# Sensitivity analysis configuration
+# Proximity COG used by the sensitivity_2020 product (built by prepare_wetland_sensitivity_cog.py)
 sensitivity:
-  enabled: true
-  buffer_pixels:
+  buffer_pixels: &sensitivity_buffer_pixels   # COG max distance = max(buffer_pixels)
     - 1
     - 3
   proximity_nodata_value: 255
 
-# Wetland Tile Configuration
+# GWL_FCS30 2020 wetland tiles / COG
 wetlands:
   process_all: true
 
   # Used only when process_all=false
   tile_folders:
     - "GWL_FCS30_2020_W155_W175"
+
+  # D14: GWL_FCS30 2020 source tile footprints (tile,minx,miny,maxx,maxy). A point reading 0
+  # outside every footprint (or outside the COG extent / masked) is "unmapped" (class -1).
+  # null disables the footprint test (extent/mask test only).
+  tile_footprints_csv: "${REPO_DIR}/src/resources/gwl_fcs30_2020_tile_footprints.csv"
 
   wetland_classes:
     0: "Non-wetland"
@@ -90,14 +101,45 @@ wetlands:
     186: "Salt marsh"
     187: "Tidal flat"
 
+  # Describes the existing GWL_FCS30 2020 COG (only prepare_wetlands_cog reads this block):
+  # uint8, DEFLATE, NO nodata value (0 = non-wetland, ocean AND no-tile areas; see D14).
   cog:
     filename: "wetlands_global_cog.tif"
     compression: "DEFLATE"
     blocksize: 512
-    dtype: "uint16"
-    nodata: 0
+    dtype: "uint8"
+    nodata: null
 
-# Processing Configuration
+# D1: products fed by the single GBIF pass. Disabled products are neither run nor validated.
+products:
+  main_2020:                # T1: species x ecoregion x year x 2020 wetland class
+    enabled: true
+    output_subdir: "main_gwl_fcs30_2020"
+  sensitivity_2020:         # T1: 1 px / 3 px proximity buffers (needs the proximity COG)
+    enabled: true
+    output_subdir: "main_gwl_fcs30_2020"
+    buffer_pixels: *sensitivity_buffer_pixels
+  annual_gwl_fcs30d:        # T2: year Y records against GWL_FCS30D layer Y (D3: 2000..2022)
+    enabled: true
+    output_subdir: "annual_gwl_fcs30d"
+    year_min: 2000
+    year_max: 2022
+    sampling_mode: "tiles"  # D16: exact per-tile sampling (default); "vrt" = per-year VRT
+  ecoregion_point_export:   # T4: GeoParquet points per ecoregion (no uncertainty cap, D2)
+    enabled: true
+    output_subdir: "ecoregion_subsets"
+    ecoregions: [488, 9, 749, 396, 231]
+    uncertainty_max_m: null
+    write_covering_bbox: false   # GeoParquet 1.1 per-row bbox column (bigger files; off by default)
+    # RESOLVE 2017 ECO_ID -> ECO_NAME (UTF-8); names appear only in catalog.csv/json and
+    # summary_by_ecoregion.csv (count tables stay keyed by ECO_ID)
+    eco_names_csv: "${REPO_DIR}/src/resources/resolve_ecoregion_2017_names.csv"
+  uncertainty_bins:         # T5b: ecoregion x uncertainty bin x class (no cap, D2)
+    enabled: true
+    output_subdir: "uncertainty_sensitivity"
+    bin_edges_m: [0, 50, 100, 200, 300, 500, 1000, 5000, 10000]   # final bin is 10000+
+
+# Processing configuration
 processing:
   wetlands_cog:
     rebuild: false
@@ -105,36 +147,47 @@ processing:
   wetland_sensitivity_cog:
     rebuild: false
 
-  gbif_processing:
-    parallel_workers: 10
-    existing_partition_behavior: "skip"  # valid values: overwrite, skip
-    max_partitions: null
-    start_method: "fork"
-    max_tasks_per_worker: null
+  ecoregion_fill:             # D15 (src/prepare_ecoregion_fill.py, stage ecoregion-fill)
+    rebuild: false
 
-  gbif_sensitivity_processing:
-    parallel_workers: 10
-    existing_partition_behavior: "skip"  # valid values: overwrite, skip
-    max_partitions: null
-    start_method: "fork"
-    max_tasks_per_worker: null
+  pixel_counts:               # src/wetland_pixel_counts.py (stage pixel-counts)
+    parallel_workers: null    # null = min(32, cpu_count - 1)
+    max_tiles: null           # smoke cap: first N GWL_FCS30D tiles per year (null = all)
+    max_windows: null         # smoke cap: first N 2020 COG block windows (null = all)
+
+  # D1: single GBIF pass. Workstation: 32 cores / 256 GB RAM; 16 workers keeps memory
+  # headroom (see performance.raster_cache_max_gb, which applies per worker).
+  gbif_pass:
+    parallel_workers: 16
+    existing_partition_behavior: "skip"   # skip | overwrite (env GBIF_EXISTING_PARTITION_BEHAVIOR)
+    max_partitions: null                  # e.g. 2 for smoke tests
+    partition_start: null                 # 1-based first partition (null = 1); smoke window with max_partitions
+    start_method: "forkserver"            # avoids fork-after-threads hangs; required for worker recycling
+    max_tasks_per_worker: 200             # recycle workers to bound memory growth
+    continue_on_partition_error: false    # true: log failures to <log_dir>/failed_partitions.txt and continue
 
   aggregation:
-    chunk_size: 250
+    chunk_size: 250                       # partition intermediates combined per aggregation chunk
 
-# Output Configuration
+# Output configuration
 outputs:
-  partition_summary_format: "parquet"
-  partition_summary_prefix: "gbif_partition_summary_"
-  final_species_summary: "species_wetland_counts.csv"
-  sensitivity_final_summary: "species_wetland_sensitivity_counts.csv"
+  existing_output_behavior: "overwrite"   # skip | overwrite (env GBIF_OUTPUT_BEHAVIOR)
   wetland_pixel_count_file: "wetland_pixel_count.csv"
-  final_format: "csv"
-  final_compression: null
-  sensitivity_partition_summary_format: "parquet"
-  sensitivity_partition_summary_prefix: "gbif_sensitivity_partition_summary_"
-  existing_output_behavior_main: "overwrite"  # valid values: overwrite, skip
-  existing_output_behavior_sensitivity: "overwrite"  # valid values: overwrite, skip
+
+# GWL_FCS30D annual wetland maps (T2, D4), anonymous S3 mirror at source.coop
+gwl_fcs30d:
+  s3_bucket: "us-west-2.opendata.source.coop"
+  s3_region: "us-west-2"
+  s3_prefix: "portolan-mirrors/gwl-fcs30d/gwl-fcs30d"
+  items_parquet_url: "https://data.source.coop/portolan-mirrors/gwl-fcs30d/gwl-fcs30d/items.parquet"
+  year_min: 2000
+  year_max: 2022
+  tile_filter_bbox: null    # [minx, miny, maxx, maxy] to restrict tiles for smoke tests
+  build_cog: false          # D4: per-year VRT over downloaded tiles; no global COG
+
+# Publishing (scripts/local/publish_outputs.sh)
+publish:
+  s3_bucket: "csdr-gbif-global-wetlands"
 
 # Logging Configuration
 logging:
@@ -145,9 +198,8 @@ logging:
 
 # Performance tuning and memory guidance
 performance:
-  raster_cache_max_gb: 16
+  raster_cache_max_gb: 6    # GDAL block cache PER WORKER (16 workers x 6 GB = 96 GB worst case)
   wetlands_cog_translate_cache_gb: 128
-  gbif_summary_dtype: "int64"
   notes:
     wetlands_stage_peak_gb: 12
     gbif_partition_peak_gb: 6
