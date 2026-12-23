@@ -190,6 +190,10 @@ NaN = unknown), `year` (int16), `geometry`. Rows sorted by species, latitude, lo
 Clipped COGs: class values (including 0) inside the ecoregion, 255 outside it; window = bbox
 of the ecoregion's pixels. Inside the COG, 0 is both non-wetland and unmapped.
 
+The supplementary iNaturalist observations for ECO_ID 396 are written by
+`scripts/R_analysis/global_wetland_biodiv/10_inaturalist_life_stage_ecoregion_396.R`
+to `outputs/ecoregion_subsets/inaturalist/` (CSV and RDS).
+
 ## uncertainty_sensitivity/ (T5b)
 
 Product `uncertainty_bins`: species-agnostic counts of every base-filtered record (years
@@ -296,6 +300,22 @@ copy is kept as `data/outputs_previous_<YYYYMMDD_HHMMSS>/`; only the most recent
 kept) and syncs it to
 `s3://csdr-gbif-global-wetlands/outputs/`; `data/ecoregion_subsets/` is synced to
 `s3://csdr-gbif-global-wetlands/ecoregion_subsets/`.
+
+## RDS exports for publication analyses
+
+Run `Rscript scripts/R_cleaning/data_cleaning_and_merging.R` from any working directory to
+convert the main-analysis CSV.GZ files and annual-layer CSV.GZ files into compressed RDS
+objects under `outputs/rds_exports/`. The script uses `dplyr`, `readr`, and `purrr`.
+
+| Output | Contents |
+|---|---|
+| `main_gwl_fcs30_2020/main_species_summary.RDS` | One row per species, summed across years and ecoregions except ecoregion 0. Keeps all class and observation count columns, drops `ecoregion` and `year`, and recomputes `wetland_fraction`. |
+| `main_gwl_fcs30_2020/main_species_ecoregion_year.RDS` | All main-analysis species × ecoregion × year rows (2000–2026). |
+| `annual_gwl_fcs30d/annual_species_ecoregion_year.RDS` | All annual-layer species × ecoregion × year rows (2000–2022). |
+| `annual_gwl_fcs30d/species_wetland_counts_annual_<year>.RDS` | One full species/ecoregion table per annual layer year. |
+
+These derived files are not included in the pipeline run manifests; rerun the exporter after
+regenerating the source CSV.GZ products.
 
 ## legacy_snapshot_2024-12-01/
 

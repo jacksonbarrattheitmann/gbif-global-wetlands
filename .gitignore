@@ -244,4 +244,6 @@ config.smoke*.yaml
 outputs/**/*.parquet
 outputs/**/*.tif
 outputs/**/*.tiff
+outputs/rds_exports/
+outputs/additional_external_data/
 # .dockerignore is tracked (no rule may exclude it)
